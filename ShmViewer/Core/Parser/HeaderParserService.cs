@@ -471,20 +471,47 @@ public class HeaderParserService
         return spelling.StartsWith("(anonymous ", StringComparison.Ordinal);
     }
 
-    private static string ExtractFieldSourceText(CXCursor cursor, string[] sourceLines)
-    {
-        var extent = cursor.Extent;
-        extent.Start.GetFileLocation(out _, out uint startLine, out _, out _);
-        extent.End.GetFileLocation(out _, out uint endLine, out _, out _);
+    private const int MaxDeclaratorLines = 8;
 
-        if (startLine == 0 || endLine == 0 || startLine > sourceLines.Length || endLine > sourceLines.Length)
+    /// <summary>
+    /// 필드 이름 위치부터 그 선언자의 끝(대괄호 밖의 ; , : = { })까지의 원문을 돌려준다.
+    /// 줄 전체를 읽으면 "struct R { int a[3]; int b; };"나 "int a[2], b;"처럼
+    /// 한 줄에 선언된 다른 멤버의 배열 크기를 가져오므로 이름 위치에서 시작한다.
+    /// </summary>
+    private static string ExtractFieldDeclaratorText(CXCursor cursor, string[] sourceLines)
+    {
+        cursor.Location.GetFileLocation(out _, out uint line, out uint column, out _);
+        if (line == 0 || line > sourceLines.Length)
             return string.Empty;
 
-        var parts = new List<string>();
-        for (int lineIndex = (int)startLine - 1; lineIndex <= (int)endLine - 1; lineIndex++)
-            parts.Add(sourceLines[lineIndex]);
+        var lineIndex = (int)line - 1;
+        var firstLine = sourceLines[lineIndex];
+        var text = new StringBuilder(firstLine[Math.Min(ToCharIndex(firstLine, column), firstLine.Length)..]);
+        for (var next = lineIndex + 1; next < sourceLines.Length && next <= lineIndex + MaxDeclaratorLines; next++)
+            text.Append('\n').Append(sourceLines[next]);
 
-        return NormalizeDeclarationText(string.Join("\n", parts));
+        var declarator = StripCommentsPreservingLiterals(text.ToString());
+        var depth = 0;
+        for (var i = 0; i < declarator.Length; i++)
+        {
+            switch (declarator[i])
+            {
+                case '[': depth++; break;
+                case ']': depth--; break;
+                case ';' or ',' or ':' or '=' or '{' or '}' when depth <= 0:
+                    return declarator[..i].Trim();
+            }
+        }
+
+        return declarator.Trim();
+    }
+
+    // libclang의 column은 1부터 세는 UTF-8 바이트 위치다. (한글 주석 등 다중 바이트 문자 대응)
+    private static int ToCharIndex(string line, uint byteColumn)
+    {
+        var bytes = Encoding.UTF8.GetBytes(line);
+        var count = Math.Clamp((int)byteColumn - 1, 0, bytes.Length);
+        return Encoding.UTF8.GetCharCount(bytes, 0, count);
     }
 
     private static unsafe MemberInfo? BuildMember(CXCursor cursor, TypeDatabase db,
@@ -501,7 +528,7 @@ public class HeaderParserService
         if (member.ArrayDimExpressions.Length == 0)
             member.ArrayDimExpressions = ExtractArrayDimensionExpressions(displayName);
         if (member.ArrayDimExpressions.Length == 0)
-            member.ArrayDimExpressions = ExtractArrayDimensionExpressions(ExtractFieldSourceText(cursor, sourceLines));
+            member.ArrayDimExpressions = ExtractArrayDimensionExpressions(ExtractFieldDeclaratorText(cursor, sourceLines));
 
         // Bitfield
         var isBitField = clang.Cursor_isBitField(cursor) != 0;
