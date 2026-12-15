@@ -6,7 +6,7 @@ using System.IO;
 
 namespace ShmViewer.ViewModels;
 
-public enum ShmTabSource { Headers, StructureFile }
+public enum ShmTabSource { Headers, StructureFile, Snapshot }
 
 public partial class ShmTabViewModel
 {
@@ -29,10 +29,7 @@ public partial class ShmTabViewModel
     [RelayCommand(CanExecute = nameof(CanSaveSchema))]
     private async Task SaveSchema()
     {
-        var name = new string(ShmName.Select(c => Path.GetInvalidFileNameChars().Contains(c) ? '_' : c).ToArray()).Trim(' ', '.');
-        if (string.IsNullOrWhiteSpace(name)) name = "SHM";
-        if (new[] { "CON", "PRN", "AUX", "NUL", "COM1", "COM2", "COM3", "COM4", "COM5", "COM6", "COM7", "COM8", "COM9",
-            "LPT1", "LPT2", "LPT3", "LPT4", "LPT5", "LPT6", "LPT7", "LPT8", "LPT9" }.Contains(name.Split('.')[0], StringComparer.OrdinalIgnoreCase)) name = "SHM_" + name;
+        var name = SafeFileName.From(ShmName);
         var dialog = new SaveFileDialog { Title = "SHM 구조 파일 저장", Filter = "SHM 구조 파일|*.shm.schema.json",
             FileName = name + ".shm.schema.json", DefaultExt = ".shm.schema.json", AddExtension = true, OverwritePrompt = true };
         if (dialog.ShowDialog() == true) await SaveSchemaAsync(dialog.FileName);

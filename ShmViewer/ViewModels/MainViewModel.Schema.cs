@@ -34,7 +34,7 @@ public partial class MainViewModel
             await candidate.BuildTreeAsync();
             if (_disposed || version != _parseVersion) return false;
             if (!candidate.IsTreeBuilt || candidate.HasUnresolvedTypes) throw new InvalidDataException(candidate.StatusText);
-            var existing = Tabs.FirstOrDefault(t => t.ShmName == candidate.ShmName);
+            var existing = Tabs.FirstOrDefault(t => !t.IsSnapshot && t.ShmName == candidate.ShmName);
             if (existing != null)
             {
                 if (!_confirm($"'{candidate.ShmName}' 탭을 구조 파일로 교체하시겠습니까?\n실행 중이면 중지하고 기본값으로 다시 로드합니다."))

@@ -120,21 +120,7 @@ public class DataMapper
             if (isLastDim)
             {
                 // 마지막 차원 → 실제 원소 노드
-                var elemMember = new MemberInfo
-                {
-                    Name = $"[{i}]",
-                    TypeName = member.TypeName,
-                    ResolvedType = member.ResolvedType,
-                    ResolvedEnum = member.ResolvedEnum,
-                    Primitive = member.Primitive,
-                    IsPointer = member.IsPointer,
-                    Offset = member.Offset + childFlatBase * elemSize,
-                    Size = elemSize,
-                    ArrayCount = 1,
-                    ArrayDims = Array.Empty<int>(),
-                    BitFieldWidth = member.BitFieldWidth,
-                    BitFieldOffset = member.BitFieldOffset
-                };
+                var elemMember = CreateElementMember(member, i, member.Offset + childFlatBase * elemSize, elemSize);
                 node.Children.Add(BuildNode(data, elemMember, baseOffset));
             }
             else
@@ -178,25 +164,9 @@ public class DataMapper
         // 대형 struct 배열 → lazy loading
         if (member.ResolvedType != null && member.ArrayCount > LazyArrayThreshold)
         {
-            var pending = Enumerable.Range(0, member.ArrayCount).Select(i =>
-            {
-                var elemRelOffset = member.Offset + i * elemSize;
-                return (new MemberInfo
-                {
-                    Name = $"[{i}]",
-                    TypeName = member.TypeName,
-                    ResolvedType = member.ResolvedType,
-                    ResolvedEnum = member.ResolvedEnum,
-                    Primitive = member.Primitive,
-                    IsPointer = member.IsPointer,
-                    Offset = elemRelOffset,
-                    Size = elemSize,
-                    ArrayCount = 1,
-                    ArrayDims = Array.Empty<int>(),
-                    BitFieldWidth = member.BitFieldWidth,
-                    BitFieldOffset = member.BitFieldOffset
-                }, baseOffset);
-            }).ToList();
+            var pending = Enumerable.Range(0, member.ArrayCount)
+                .Select(i => (CreateElementMember(member, i, member.Offset + i * elemSize, elemSize), baseOffset))
+                .ToList();
             node.SetLazy(pending, data, this);
             return node;
         }
@@ -204,22 +174,7 @@ public class DataMapper
         // struct/primitive array → expand as [0], [1], ...
         for (int i = 0; i < member.ArrayCount; i++)
         {
-            var elemOffset = baseOffset + member.Offset + (i * elemSize);
-            var elem = new MemberInfo
-            {
-                Name = $"[{i}]",
-                TypeName = member.TypeName,
-                ResolvedType = member.ResolvedType,
-                ResolvedEnum = member.ResolvedEnum,
-                Primitive = member.Primitive,
-                IsPointer = member.IsPointer,
-                Offset = elemOffset - baseOffset,
-                Size = elemSize,
-                ArrayCount = 1,
-                ArrayDims = Array.Empty<int>(),
-                BitFieldWidth = member.BitFieldWidth,
-                BitFieldOffset = member.BitFieldOffset
-            };
+            var elem = CreateElementMember(member, i, member.Offset + i * elemSize, elemSize);
             node.Children.Add(BuildNode(data, elem, baseOffset));
         }
         return node;
@@ -264,7 +219,24 @@ public class DataMapper
         return node;
     }
 
-    private string FormatTypeName(MemberInfo m)
+    /// <summary>배열 원소 하나를 나타내는 MemberInfo (Offset은 부모 기준 상대 오프셋).</summary>
+    public static MemberInfo CreateElementMember(MemberInfo array, int index, int relativeOffset, int elementSize) => new()
+    {
+        Name = $"[{index}]",
+        TypeName = array.TypeName,
+        ResolvedType = array.ResolvedType,
+        ResolvedEnum = array.ResolvedEnum,
+        Primitive = array.Primitive,
+        IsPointer = array.IsPointer,
+        Offset = relativeOffset,
+        Size = elementSize,
+        ArrayCount = 1,
+        ArrayDims = Array.Empty<int>(),
+        BitFieldWidth = array.BitFieldWidth,
+        BitFieldOffset = array.BitFieldOffset
+    };
+
+    public static string FormatTypeName(MemberInfo m)
     {
         if (m.ArrayCount > 1) return $"{m.TypeName}[{m.ArrayCount}]";
         if (m.IsPointer) return $"{m.TypeName}*";

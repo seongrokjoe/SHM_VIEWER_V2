@@ -265,6 +265,13 @@
                             Command="{Binding LoadShmTabCommand}"/>
                     <Button x:Name="LoadShmSchemaButton" Content="구조 파일 열기…" Style="{StaticResource DarkBtn}"
                             Command="{Binding LoadShmSchemaCommand}"/>
+                    <Border Width="1" Background="#555" Margin="14,2"/>
+                    <Button x:Name="TakeSnapshotButton" Content="📷 스냅샷 저장" Style="{StaticResource DarkBtn}" Margin="0,0,6,0"
+                            Command="{Binding TakeSnapshotCommand}" ToolTipService.ShowOnDisabled="True"
+                            ToolTip="Run 중인 모든 SHM 탭의 구조와 데이터를 exe 경로의 Snapshots 폴더에 SHM별 HTML 파일로 저장합니다."/>
+                    <Button x:Name="OpenSnapshotButton" Content="스냅샷 열기…" Style="{StaticResource DarkBtn}"
+                            Command="{Binding OpenSnapshotCommand}"
+                            ToolTip="저장한 스냅샷(.html)을 읽기 전용 탭으로 엽니다. 스냅샷 파일은 브라우저로 직접 열어 볼 수도 있습니다."/>
                 </StackPanel>
             </StackPanel>
         </Border>

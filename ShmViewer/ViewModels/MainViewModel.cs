@@ -93,6 +93,7 @@ public partial class MainViewModel : ObservableObject, IDisposable
         AddHeaderFilesCommand.NotifyCanExecuteChanged();
         ClearAllHeaderFilesCommand.NotifyCanExecuteChanged();
         RemoveHeaderFileCommand.NotifyCanExecuteChanged();
+        NotifySnapshotCommands();
     }
     private void TabChanged(object? sender, PropertyChangedEventArgs e)
     {
@@ -135,7 +136,7 @@ public partial class MainViewModel : ObservableObject, IDisposable
     }
     private void ResetRealTime()
     {
-        ++_parseVersion;
+        ++_parseVersion; ++_realTimeVersion;
         IsParsing = false;
         foreach (var tab in Tabs) { tab.PropertyChanged -= TabChanged; tab.Dispose(); }
         Tabs.Clear(); SelectedTab = null; HeaderFiles.Clear(); _currentDb = null;
@@ -146,7 +147,7 @@ public partial class MainViewModel : ObservableObject, IDisposable
     }
     private void AddPendingTab(ShmTabEntry entry)
     {
-        if (Tabs.Any(t => t.ShmName == entry.ShmName && t.StructName == entry.StructName)) return;
+        if (Tabs.Any(t => !t.IsSnapshot && t.ShmName == entry.ShmName && t.StructName == entry.StructName)) return;
         var tab = new ShmTabViewModel
         {
             ShowErrorNotice = (title, message) => ShowErrorNotice(title, message),
@@ -247,7 +248,7 @@ public partial class MainViewModel : ObservableObject, IDisposable
         if (_currentDb == null || IsParsing) { ParserStatus = "먼저 헤더 파일을 파싱하세요."; return; }
         if (string.IsNullOrWhiteSpace(NewShmName) || string.IsNullOrWhiteSpace(NewStructName))
         { ParserStatus = "SHM Name과 Struct 이름을 입력하세요."; return; }
-        var existing = Tabs.FirstOrDefault(t => t.ShmName == NewShmName.Trim());
+        var existing = Tabs.FirstOrDefault(t => !t.IsSnapshot && t.ShmName == NewShmName.Trim());
         if (existing != null) { SelectedTab = existing; return; }
         var type = _currentDb.ResolveType(NewStructName.Trim());
         if (type == null) { ParserStatus = $"구조체 '{NewStructName}' 미발견"; return; }

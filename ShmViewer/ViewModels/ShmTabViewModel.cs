@@ -62,7 +62,7 @@ public partial class ShmTabViewModel : ObservableObject, IDisposable
     [ObservableProperty] private bool _isInputBlocked;
     [ObservableProperty] private string _busyMessage = string.Empty;
 
-    public bool CanRun => !_disposed && IsTreeBuilt && !IsRunning;
+    public bool CanRun => !_disposed && IsTreeBuilt && !IsRunning && !IsSnapshot;
 
     public ObservableCollection<TreeNodeViewModel> RootNodes { get; } = new();
     public List<TreeNodeViewModel> FlatNodes { get; private set; } = new();
@@ -70,7 +70,7 @@ public partial class ShmTabViewModel : ObservableObject, IDisposable
 
     partial void OnRefreshModeChanged(RefreshMode value)
     {
-        IsManualMode = value == RefreshMode.Manual;
+        IsManualMode = value == RefreshMode.Manual && !IsSnapshot;
         if (IsRunning)
             StartTimer();
     }
@@ -80,8 +80,12 @@ public partial class ShmTabViewModel : ObservableObject, IDisposable
         _db = db;
         _rootType = rootType;
         _mapper = new DataMapper(db);
-        TabTitle = string.IsNullOrEmpty(ShmName) ? StructName : ShmName;
+        TabTitle = DefaultTabTitle;
     }
+
+    private string DefaultTabTitle => IsSnapshot
+        ? $"[스냅샷] {ShmName} {SnapshotCapturedAt:HH:mm:ss}"
+        : string.IsNullOrEmpty(ShmName) ? StructName : ShmName;
 
     private sealed record PreparedTree(DataMapper Mapper, TreeNodeViewModel? Root, List<TreeNodeViewModel> Flat,
         List<SearchEntry> Search, List<string> Unresolved);
@@ -116,7 +120,7 @@ public partial class ShmTabViewModel : ObservableObject, IDisposable
         LastRefreshTime = "-";
         StatusText = IsTreeBuilt ? $"구조체 트리 생성 완료 | Total Size: {_rootType!.TotalSize} bytes"
             : "미해결 타입이 있습니다. 자세히 보기를 확인하세요.";
-        TabTitle = string.IsNullOrEmpty(ShmName) ? StructName : ShmName;
+        TabTitle = DefaultTabTitle;
     }
 
     [RelayCommand]
@@ -161,7 +165,7 @@ public partial class ShmTabViewModel : ObservableObject, IDisposable
         if (_rootType == null || _db == null)
             return;
 
-        if (IsBusy)
+        if (IsBusy || IsSnapshot)
             return;
 
         if (!EnsureTreeReady())

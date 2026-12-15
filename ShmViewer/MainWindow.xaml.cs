@@ -134,9 +134,19 @@ public partial class MainWindow : Window
         var files = (string[])e.Data.GetData(DataFormats.FileDrop);
         var headers = files.Where(f =>
             f.EndsWith(".h", StringComparison.OrdinalIgnoreCase) ||
-            f.EndsWith(".hpp", StringComparison.OrdinalIgnoreCase));
+            f.EndsWith(".hpp", StringComparison.OrdinalIgnoreCase)).ToArray();
+        var snapshots = files.Where(f =>
+            f.EndsWith(".html", StringComparison.OrdinalIgnoreCase) ||
+            f.EndsWith(".htm", StringComparison.OrdinalIgnoreCase)).ToArray();
 
-        _vm.AddHeaderFiles(headers);
+        if (headers.Length > 0) _vm.AddHeaderFiles(headers);
+        if (snapshots.Length > 0) _ = OpenDroppedSnapshotsAsync(snapshots);
+    }
+
+    private async Task OpenDroppedSnapshotsAsync(IEnumerable<string> paths)
+    {
+        foreach (var path in paths)
+            if (!await _vm.OpenSnapshotAsync(path)) break;
     }
 
     private void TreeView_MouseRightButtonUp(object sender, MouseButtonEventArgs e)
@@ -242,7 +252,12 @@ public partial class MainWindow : Window
         {
             byte[]? data = null;
 
-            if (selectedTab.IsRunning && !string.IsNullOrEmpty(selectedTab.ShmName))
+            if (selectedTab.SnapshotData is { } snapshot)
+            {
+                data = new byte[Math.Max(snapshot.Length, node.Offset + node.Size + 64)];
+                snapshot.CopyTo(data, 0);
+            }
+            else if (selectedTab.IsRunning && !string.IsNullOrEmpty(selectedTab.ShmName))
             {
                 var reader = new Core.Shm.ShmReader();
                 data = reader.ReadSnapshot(selectedTab.ShmName, node.Offset + node.Size + 64);
