@@ -99,3 +99,11 @@ public sealed class InverseBoolToVisConverter : IValueConverter
     public object Convert(object value, Type type, object parameter, CultureInfo culture) => value is true ? Visibility.Collapsed : Visibility.Visible;
     public object ConvertBack(object value, Type type, object parameter, CultureInfo culture) => throw new NotSupportedException();
 }
+
+/// <summary>개수가 0이면 Visible (빈 목록 안내문 표시용)</summary>
+public sealed class ZeroToVisibleConverter : IValueConverter
+{
+    public static readonly ZeroToVisibleConverter Instance = new();
+    public object Convert(object value, Type type, object parameter, CultureInfo culture) => value is 0 ? Visibility.Visible : Visibility.Collapsed;
+    public object ConvertBack(object value, Type type, object parameter, CultureInfo culture) => throw new NotSupportedException();
+}

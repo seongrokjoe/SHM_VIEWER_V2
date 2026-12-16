@@ -22,6 +22,7 @@ public partial class MainViewModel : ObservableObject, IDisposable
     private bool _changingSettings;
     private List<string> _lastUnresolvedTypes = new();
     public DatDiffViewModel DatDiff { get; }
+    public ImpactViewModel Impact { get; }
     public Action ShowSctcNotice { get; set; } = UserNotice.ShowSctcRequirement;
     public Action<string, string> ShowErrorNotice { get; set; } = UserNotice.ShowError;
     public Task Initialization { get; private set; } = Task.CompletedTask;
@@ -48,9 +49,11 @@ public partial class MainViewModel : ObservableObject, IDisposable
     [ObservableProperty] private ObservableCollection<string> _searchScopeItems = new();
     [ObservableProperty] private string _selectedSearchScope = "전체 탭";
 
-    public MainViewModel(IRealTimeSettingsStore? settings = null, Func<string, bool>? confirm = null, DatDiffViewModel? datDiff = null)
+    public MainViewModel(IRealTimeSettingsStore? settings = null, Func<string, bool>? confirm = null, DatDiffViewModel? datDiff = null,
+        ImpactViewModel? impact = null)
     {
         DatDiff = datDiff ?? new();
+        Impact = impact ?? new();
         _settings = settings ?? new RealTimeSettingsStorage();
         _confirm = confirm ?? (message => MessageBox.Show(message, "RealTime Viewer 초기화", MessageBoxButton.YesNo,
             MessageBoxImage.Warning, MessageBoxResult.No) == MessageBoxResult.Yes);
@@ -274,6 +277,7 @@ public partial class MainViewModel : ObservableObject, IDisposable
         _disposed = true; ++_parseVersion;
         foreach (var tab in Tabs) { tab.PropertyChanged -= TabChanged; tab.Dispose(); }
         DatDiff.Dispose();
+        Impact.Dispose();
     }
 
     // ─── 검색 ───

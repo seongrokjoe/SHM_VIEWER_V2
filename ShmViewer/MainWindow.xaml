@@ -596,6 +596,9 @@
             <TabItem Header="DAT Diff">
                 <views:DatDiffView DataContext="{Binding DatDiff}"/>
             </TabItem>
+            <TabItem x:Name="ImpactTab" Header="Change Impact">
+                <views:ImpactView x:Name="ImpactViewControl" DataContext="{Binding Impact}"/>
+            </TabItem>
         </TabControl>
     </DockPanel>
 </Window>

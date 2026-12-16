@@ -7,10 +7,17 @@ using System.Text.RegularExpressions;
 
 namespace ShmViewer.Core.Parser;
 
+/// <summary>헤더 한 개의 경로와 내용. 파일을 고치지 않고 수정본을 파싱할 때 쓴다.</summary>
+public sealed record HeaderSource(string Path, string Content);
+
+/// <summary>clang이 보고한 오류. LineText는 오류가 난 줄의 원문(합쳐진 헤더 기준)이다.</summary>
+public sealed record ParseDiagnostic(string Message, string LineText);
+
 public class ParseResult
 {
     public TypeDatabase Database { get; } = new();
     public List<string> UnresolvedTypes { get; } = new();
+    public List<ParseDiagnostic> Diagnostics { get; } = new();
     public bool Success => UnresolvedTypes.Count == 0;
 }
 
@@ -20,11 +27,14 @@ public class HeaderParserService
         => new BinaryHeaderParser().Parse(headers, structName, options ?? new());
 
     public ParseResult Parse(IEnumerable<string> headerFilePaths)
-    {
-        var paths = headerFilePaths.ToList();
-        var result = new ParseResult();
+        => ParseCombined(CombinedHeaderBuilder.Build(headerFilePaths.ToList()));
 
-        var combinedContent = CombinedHeaderBuilder.Build(paths);
+    public ParseResult ParseSources(IEnumerable<HeaderSource> sources)
+        => ParseCombined(CombinedHeaderBuilder.Build(sources));
+
+    private static ParseResult ParseCombined(string combinedContent)
+    {
+        var result = new ParseResult();
         var tempFile = Path.Combine(Path.GetTempPath(), $"shm_combined_{Guid.NewGuid():N}.h");
 
         try
@@ -78,6 +88,7 @@ public class HeaderParserService
             // Pass 3: collect structs/unions with the constant table already populated.
             CollectStructDeclarations(tu.Cursor, db, result.UnresolvedTypes, filePath, sourceLines);
 
+            CollectDiagnostics(tu, sourceLines, result.Diagnostics);
             tu.Dispose();
         }
         finally
@@ -124,6 +135,9 @@ public class HeaderParserService
                         break;
                     case CXCursorKind.CXCursor_TypedefDecl:
                         CollectTypedef(cursor, s.Item1);
+                        break;
+                    case CXCursorKind.CXCursor_VarDecl:
+                        CollectConstant(cursor, s.Item1);
                         break;
                 }
                 return CXChildVisitResult.CXChildVisit_Continue;
@@ -176,6 +190,39 @@ public class HeaderParserService
 
         if (!string.IsNullOrEmpty(canonicalName) && alias != canonicalName)
             db.Typedefs[alias] = canonicalName;
+    }
+
+    // const int MAX = 10; 처럼 정수로 평가되는 전역 상수만 모은다.
+    private static void CollectConstant(CXCursor cursor, TypeDatabase db)
+    {
+        var name = cursor.Spelling.ToString();
+        if (string.IsNullOrEmpty(name) || !cursor.Type.IsConstQualified) return;
+
+        var evaluation = cursor.Evaluate;
+        try
+        {
+            if (evaluation.Kind == CXEvalResultKind.CXEval_Int)
+                db.Constants[name] = evaluation.AsLongLong;
+        }
+        finally
+        {
+            evaluation.Dispose();
+        }
+    }
+
+    private const int MaxDiagnostics = 200;
+
+    private static void CollectDiagnostics(CXTranslationUnit tu, string[] sourceLines, List<ParseDiagnostic> diagnostics)
+    {
+        for (uint i = 0; i < tu.NumDiagnostics && diagnostics.Count < MaxDiagnostics; i++)
+        {
+            using var diagnostic = tu.GetDiagnostic(i);
+            if (diagnostic.Severity < CXDiagnosticSeverity.CXDiagnostic_Error) continue;
+
+            diagnostic.Location.GetFileLocation(out _, out uint line, out _, out _);
+            var lineText = line > 0 && line <= sourceLines.Length ? sourceLines[line - 1].Trim() : string.Empty;
+            diagnostics.Add(new ParseDiagnostic(diagnostic.Spelling.ToString(), lineText));
+        }
     }
 
     private static void CollectEnum(CXCursor cursor, TypeDatabase db)
@@ -523,12 +570,12 @@ public class HeaderParserService
         var typeSpelling = memberType.Spelling.ToString();
         var displayName = cursor.DisplayName.ToString();
 
-        var member = new MemberInfo { Name = memberName };
+        var member = new MemberInfo { Name = memberName, DeclaratorText = ExtractFieldDeclaratorText(cursor, sourceLines) };
         member.ArrayDimExpressions = ExtractArrayDimensionExpressions(typeSpelling);
         if (member.ArrayDimExpressions.Length == 0)
             member.ArrayDimExpressions = ExtractArrayDimensionExpressions(displayName);
         if (member.ArrayDimExpressions.Length == 0)
-            member.ArrayDimExpressions = ExtractArrayDimensionExpressions(ExtractFieldDeclaratorText(cursor, sourceLines));
+            member.ArrayDimExpressions = ExtractArrayDimensionExpressions(member.DeclaratorText);
 
         // Bitfield
         var isBitField = clang.Cursor_isBitField(cursor) != 0;
@@ -805,7 +852,8 @@ public class HeaderParserService
             var merged = string.Join(" ", current).Trim();
             current.Clear();
 
-            var match = Regex.Match(merged, @"^\s*#define\s+([A-Za-z_]\w*)(?!\s*\()(?<expr>\s+.+)$");
+            // 함수형 매크로(NAME(x))만 제외한다. 이름과 괄호 사이에 공백이 있으면 #define X (A * 2) 같은 값이다.
+            var match = Regex.Match(merged, @"^\s*#define\s+([A-Za-z_]\w*)(?![\w(])(?<expr>\s+.+)$");
             if (!match.Success)
                 continue;
 

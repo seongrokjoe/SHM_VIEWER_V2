@@ -1,0 +1,415 @@
+<UserControl x:Class="ShmViewer.Views.ImpactView"
+ xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+ xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+ xmlns:local="clr-namespace:ShmViewer"
+ xmlns:vm="clr-namespace:ShmViewer.ViewModels">
+ <UserControl.Resources>
+  <Style x:Key="SectionTitle" TargetType="TextBlock">
+   <Setter Property="FontFamily" Value="Consolas"/><Setter Property="VerticalAlignment" Value="Center"/>
+   <Setter Property="Foreground" Value="#9CDCFE"/><Setter Property="FontWeight" Value="Bold"/><Setter Property="FontSize" Value="13"/>
+  </Style>
+  <Style x:Key="Hint" TargetType="TextBlock">
+   <Setter Property="FontFamily" Value="Consolas"/>
+   <Setter Property="Foreground" Value="#8A96A3"/><Setter Property="FontSize" Value="11"/><Setter Property="TextWrapping" Value="Wrap"/>
+  </Style>
+  <Style x:Key="Badge" TargetType="Border">
+   <Setter Property="CornerRadius" Value="3"/><Setter Property="Padding" Value="5,1"/><Setter Property="Margin" Value="0,0,6,0"/>
+   <Setter Property="Background" Value="#3A4652"/><Setter Property="VerticalAlignment" Value="Center"/>
+  </Style>
+  <Style x:Key="DarkListItem" TargetType="ListBoxItem">
+   <Setter Property="HorizontalContentAlignment" Value="Stretch"/>
+   <Setter Property="Padding" Value="4,2"/>
+   <Setter Property="Template">
+    <Setter.Value>
+     <ControlTemplate TargetType="ListBoxItem">
+      <Border x:Name="Bd" Background="Transparent" BorderThickness="1" BorderBrush="Transparent" Padding="{TemplateBinding Padding}">
+       <ContentPresenter HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}"/>
+      </Border>
+      <ControlTemplate.Triggers>
+       <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Bd" Property="Background" Value="#2A2E33"/></Trigger>
+       <Trigger Property="IsSelected" Value="True"><Setter TargetName="Bd" Property="Background" Value="#264F78"/><Setter TargetName="Bd" Property="BorderBrush" Value="#3F7CB8"/></Trigger>
+      </ControlTemplate.Triggers>
+     </ControlTemplate>
+    </Setter.Value>
+   </Setter>
+  </Style>
+  <Style x:Key="DarkList" TargetType="ListBox">
+   <Setter Property="Background" Value="#1E2023"/><Setter Property="Foreground" Value="#DDD"/><Setter Property="BorderBrush" Value="#444"/>
+   <Setter Property="ScrollViewer.HorizontalScrollBarVisibility" Value="Disabled"/>
+   <Setter Property="VirtualizingPanel.IsVirtualizing" Value="True"/>
+   <Setter Property="ItemContainerStyle" Value="{StaticResource DarkListItem}"/>
+  </Style>
+  <Style x:Key="AnalyzeButton" TargetType="Button">
+   <Setter Property="Foreground" Value="White"/><Setter Property="FontSize" Value="14"/><Setter Property="FontWeight" Value="Bold"/>
+   <Setter Property="Cursor" Value="Hand"/>
+   <Setter Property="Template">
+    <Setter.Value>
+     <ControlTemplate TargetType="Button">
+      <Border x:Name="Bd" Background="#0E639C" CornerRadius="3" Padding="10,8">
+       <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
+      </Border>
+      <ControlTemplate.Triggers>
+       <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Bd" Property="Background" Value="#1177BB"/></Trigger>
+       <Trigger Property="IsEnabled" Value="False"><Setter TargetName="Bd" Property="Background" Value="#2D3238"/><Setter Property="Foreground" Value="#7D8590"/></Trigger>
+      </ControlTemplate.Triggers>
+     </ControlTemplate>
+    </Setter.Value>
+   </Setter>
+  </Style>
+  <Style x:Key="InnerTab" TargetType="TabItem">
+   <Setter Property="Foreground" Value="#ADB9C8"/>
+   <Setter Property="Template">
+    <Setter.Value>
+     <ControlTemplate TargetType="TabItem">
+      <Border x:Name="Bd" Background="#252A32" BorderBrush="#465160" BorderThickness="1,1,1,0" CornerRadius="4,4,0,0" Padding="12,5" Margin="0,0,4,0">
+       <ContentPresenter ContentSource="Header" TextElement.FontWeight="SemiBold"/>
+      </Border>
+      <ControlTemplate.Triggers>
+       <Trigger Property="IsSelected" Value="True">
+        <Setter TargetName="Bd" Property="Background" Value="#243E53"/><Setter TargetName="Bd" Property="BorderBrush" Value="#71B6E8"/>
+        <Setter Property="Foreground" Value="#D8EEFF"/>
+       </Trigger>
+       <Trigger Property="IsMouseOver" Value="True"><Setter Property="Foreground" Value="#FFFFFF"/></Trigger>
+      </ControlTemplate.Triggers>
+     </ControlTemplate>
+    </Setter.Value>
+   </Setter>
+  </Style>
+  <Style x:Key="DarkGrid" TargetType="DataGrid">
+   <Setter Property="IsReadOnly" Value="True"/><Setter Property="AutoGenerateColumns" Value="False"/>
+   <Setter Property="CanUserAddRows" Value="False"/><Setter Property="CanUserDeleteRows" Value="False"/>
+   <Setter Property="CanUserReorderColumns" Value="False"/><Setter Property="SelectionMode" Value="Single"/>
+   <Setter Property="HeadersVisibility" Value="Column"/><Setter Property="GridLinesVisibility" Value="Horizontal"/>
+   <Setter Property="HorizontalGridLinesBrush" Value="#33373D"/><Setter Property="Background" Value="#1E2023"/>
+   <Setter Property="RowBackground" Value="#1E2023"/><Setter Property="Foreground" Value="#DDD"/><Setter Property="BorderBrush" Value="#444"/>
+   <Setter Property="FontFamily" Value="Consolas"/><Setter Property="FontSize" Value="12"/>
+   <Setter Property="EnableRowVirtualization" Value="True"/><Setter Property="VirtualizingPanel.VirtualizationMode" Value="Recycling"/>
+   <Setter Property="VirtualizingPanel.ScrollUnit" Value="Item"/>
+   <Setter Property="ColumnHeaderStyle">
+    <Setter.Value>
+     <Style TargetType="DataGridColumnHeader">
+      <Setter Property="Background" Value="#353941"/><Setter Property="Foreground" Value="#9CDCFE"/><Setter Property="Padding" Value="6,4"/>
+      <Setter Property="BorderBrush" Value="#4A505A"/><Setter Property="BorderThickness" Value="0,0,1,1"/>
+     </Style>
+    </Setter.Value>
+   </Setter>
+   <Setter Property="CellStyle">
+    <Setter.Value>
+     <Style TargetType="DataGridCell">
+      <Setter Property="BorderThickness" Value="0"/><Setter Property="Background" Value="Transparent"/>
+      <Style.Triggers>
+       <Trigger Property="IsSelected" Value="True"><Setter Property="Background" Value="#264F78"/><Setter Property="Foreground" Value="#FFF"/></Trigger>
+      </Style.Triggers>
+     </Style>
+    </Setter.Value>
+   </Setter>
+  </Style>
+ </UserControl.Resources>
+
+ <Grid Background="#1E1E1E">
+  <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/></Grid.RowDefinitions>
+
+  <!-- ═══ 상단: SCTC · 헤더 · 분석 대상 ═══ -->
+  <Border Background="#252526" BorderBrush="#444" BorderThickness="0,0,0,1" Padding="12,8">
+   <StackPanel>
+    <DockPanel>
+     <CheckBox x:Name="UseSctcCheckBox" Content="Use SCTC" Foreground="#E0E0E0" FontWeight="Bold" VerticalAlignment="Center"
+               IsChecked="{Binding UseSctc, Mode=OneWay}" Click="UseSctc_Click" IsEnabled="{Binding CanEditInputs}"
+               ToolTip="SCTC 기본 헤더와 RealTime Viewer의 기본 구조체 5개를 불러옵니다. 끄면 직접 추가한 헤더를 씁니다."/>
+     <TextBlock Text="{Binding SettingsError}" Foreground="#FF7777" FontSize="11" Margin="12,0,0,0" DockPanel.Dock="Right"/>
+     <TextBlock Text="{Binding Status}" ToolTip="{Binding Status}" Foreground="#608B4E" FontSize="11" Margin="16,0,0,0" TextTrimming="CharacterEllipsis"/>
+    </DockPanel>
+
+    <StackPanel Orientation="Horizontal" Margin="0,8,0,0">
+     <TextBlock Text="헤더 파일" Style="{StaticResource SectionTitle}" Width="110"/>
+     <Button Content="+ 파일 추가" Style="{DynamicResource DarkBtn}" Margin="0,0,4,0" Command="{Binding AddHeaderFilesCommand}"/>
+     <Button Content="선택 삭제" Style="{DynamicResource DangerBtn}" Margin="0,0,4,0" Click="RemoveSelectedHeaders_Click" IsEnabled="{Binding CanEditInputs}"/>
+     <Button Content="전체 삭제" Style="{DynamicResource DangerBtn}" Margin="0,0,10,0" Command="{Binding ClearHeaderFilesCommand}" IsEnabled="{Binding CanEditInputs}"/>
+     <Button Content="🔄 다시 읽기" Style="{DynamicResource DarkBtn}" Margin="0,0,10,0" Command="{Binding RefreshHeadersCommand}"
+             ToolTip="헤더 파일을 다시 읽어 #define · const · enum 목록을 갱신합니다."/>
+     <TextBlock Text="(헤더 파일을 이 탭에 드래그&amp;드롭해도 추가됩니다)" Style="{StaticResource Hint}" VerticalAlignment="Center"/>
+    </StackPanel>
+    <ListBox x:Name="HeaderList" ItemsSource="{Binding HeaderFiles}" SelectionMode="Extended" PreviewKeyDown="Headers_KeyDown"
+             MaxHeight="74" Margin="110,4,0,0" Background="Transparent" BorderThickness="0" ScrollViewer.HorizontalScrollBarVisibility="Disabled">
+     <ListBox.ItemsPanel><ItemsPanelTemplate><WrapPanel/></ItemsPanelTemplate></ListBox.ItemsPanel>
+     <ListBox.ItemContainerStyle><Style TargetType="ListBoxItem"><Setter Property="Padding" Value="0"/><Setter Property="MaxWidth" Value="240"/></Style></ListBox.ItemContainerStyle>
+     <ListBox.ItemTemplate><DataTemplate>
+      <Border BorderBrush="#555" BorderThickness="1" Margin="0,2,4,2" Padding="6,2" MaxWidth="236">
+       <Border.ToolTip><ToolTip DataContext="{Binding PlacementTarget.DataContext, RelativeSource={RelativeSource Self}}"><StackPanel><TextBlock Text="{Binding Path}"/><TextBlock Text="{Binding Error}" Foreground="#FF7777"/></StackPanel></ToolTip></Border.ToolTip>
+       <DockPanel>
+        <Button DockPanel.Dock="Right" Content="✕" Background="Transparent" Foreground="#888" BorderThickness="0" Margin="6,0,0,0"
+                Command="{Binding DataContext.RemoveHeaderFileCommand, RelativeSource={RelativeSource AncestorType=UserControl}}" CommandParameter="{Binding}"/>
+        <TextBlock Text="{Binding Name}" TextTrimming="CharacterEllipsis">
+         <TextBlock.Style><Style TargetType="TextBlock"><Setter Property="Foreground" Value="#DCDCAA"/><Setter Property="FontFamily" Value="Consolas"/><Style.Triggers>
+          <DataTrigger Binding="{Binding IsAvailable}" Value="False"><Setter Property="Foreground" Value="#FF7777"/></DataTrigger>
+         </Style.Triggers></Style></TextBlock.Style>
+        </TextBlock>
+       </DockPanel>
+      </Border>
+     </DataTemplate></ListBox.ItemTemplate>
+    </ListBox>
+
+    <DockPanel Margin="0,6,0,0">
+     <TextBlock Text="분석 대상 구조체" Style="{StaticResource SectionTitle}" Width="110" VerticalAlignment="Center"/>
+     <StackPanel Orientation="Horizontal" DockPanel.Dock="Right">
+      <TextBox x:Name="TargetBox" Width="170" Text="{Binding NewTargetName, UpdateSourceTrigger=PropertyChanged}" KeyDown="TargetBox_KeyDown"
+               ToolTip="구조체 이름을 입력하고 Enter"/>
+      <Button Content="추가" Style="{DynamicResource DarkBtn}" Margin="4,0,0,0" Command="{Binding AddTargetCommand}"/>
+     </StackPanel>
+     <ItemsControl ItemsSource="{Binding TargetStructs}" VerticalAlignment="Center">
+      <ItemsControl.ItemsPanel><ItemsPanelTemplate><WrapPanel/></ItemsPanelTemplate></ItemsControl.ItemsPanel>
+      <ItemsControl.ItemTemplate><DataTemplate>
+       <Border Background="#2D3A46" BorderBrush="#4F6475" BorderThickness="1" CornerRadius="3" Padding="7,1,2,1" Margin="0,1,5,1">
+        <StackPanel Orientation="Horizontal">
+         <TextBlock Text="{Binding}" Foreground="#D8EEFF"/>
+         <Button Content="✕" Background="Transparent" Foreground="#99A" BorderThickness="0" Padding="5,0" Margin="3,0,0,0"
+                 Command="{Binding DataContext.RemoveTargetCommand, RelativeSource={RelativeSource AncestorType=UserControl}}" CommandParameter="{Binding}"/>
+        </StackPanel>
+       </Border>
+      </DataTemplate></ItemsControl.ItemTemplate>
+     </ItemsControl>
+    </DockPanel>
+   </StackPanel>
+  </Border>
+
+  <!-- ═══ 본문: 왼쪽 변경점 입력 / 오른쪽 결과 ═══ -->
+  <Grid Grid.Row="1">
+   <Grid.ColumnDefinitions><ColumnDefinition Width="500" MinWidth="380"/><ColumnDefinition Width="5"/><ColumnDefinition Width="*" MinWidth="400"/></Grid.ColumnDefinitions>
+
+   <!-- 변경점 입력 -->
+   <Grid Margin="8,8,4,8">
+    <Grid.RowDefinitions><RowDefinition Height="*" MinHeight="260"/><RowDefinition Height="Auto"/><RowDefinition Height="120" MinHeight="60"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
+    <TabControl Background="#1E2023" BorderBrush="#465160" Padding="6">
+     <TabItem Header="항목 선택" Style="{StaticResource InnerTab}">
+      <Grid>
+       <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*" MinHeight="120"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
+       <DockPanel Margin="0,0,0,4">
+        <ComboBox DockPanel.Dock="Right" Width="86" Margin="4,0,0,0" ItemsSource="{x:Static vm:ImpactViewModel.SymbolKindFilters}" SelectedItem="{Binding SymbolKindFilter}">
+         <ComboBox.ItemContainerStyle><Style TargetType="ComboBoxItem"><Setter Property="Foreground" Value="Black"/></Style></ComboBox.ItemContainerStyle>
+        </ComboBox>
+        <TextBlock Text="검색" Margin="0,0,6,0"/>
+        <TextBox x:Name="SymbolSearchBox" Text="{Binding SymbolSearch, UpdateSourceTrigger=PropertyChanged}"
+                 ToolTip="이름 일부로 찾습니다. enum은 멤버 이름으로도 찾습니다 (예: eTI_EOT)."/>
+       </DockPanel>
+       <ListBox Grid.Row="1" Style="{StaticResource DarkList}" ItemsSource="{Binding Symbols}" SelectedItem="{Binding SelectedSymbol}">
+        <ListBox.ItemTemplate><DataTemplate>
+         <DockPanel>
+          <TextBlock DockPanel.Dock="Right" Text="{Binding Location}" Foreground="#6F7C88" FontSize="11" Margin="8,0,0,0"/>
+          <Border Style="{StaticResource Badge}"><TextBlock Text="{Binding KindLabel}" FontSize="10" Foreground="#C5D3E0"/></Border>
+          <TextBlock Text="{Binding Name}" Foreground="#DCDCAA" Margin="0,0,10,0"/>
+          <TextBlock Text="{Binding Summary}" Foreground="#9AA5B1" TextTrimming="CharacterEllipsis"/>
+         </DockPanel>
+        </DataTemplate></ListBox.ItemTemplate>
+       </ListBox>
+       <TextBlock Grid.Row="1" Text="{Binding SymbolCountText}" Style="{StaticResource Hint}" HorizontalAlignment="Right" VerticalAlignment="Bottom" Margin="0,0,20,4" IsHitTestVisible="False"/>
+
+       <!-- 선택한 심볼 편집 -->
+       <Border Grid.Row="2" Background="#25282D" BorderBrush="#484B51" BorderThickness="1" Padding="8" Margin="0,6,0,0">
+        <StackPanel>
+         <TextBlock Text="목록에서 #define, const, enum을 고르면 여기서 변경점을 입력할 수 있습니다." Style="{StaticResource Hint}"
+                    Visibility="{Binding HasNoSymbolSelected, Converter={x:Static local:BoolToVisConverter.Instance}}"/>
+         <TextBlock Text="{Binding SelectedSymbolHeader}" Foreground="#DCDCAA" FontWeight="Bold" Margin="0,0,0,6"
+                    Visibility="{Binding HasNoSymbolSelected, Converter={x:Static local:InverseBoolToVisConverter.Instance}}"/>
+
+         <!-- #define / const -->
+         <StackPanel Visibility="{Binding IsValueSymbolSelected, Converter={x:Static local:BoolToVisConverter.Instance}}">
+          <DockPanel Margin="0,0,0,4"><TextBlock Text="현재 값" Width="60"/><TextBlock Text="{Binding SelectedSymbolCurrent}" Foreground="#B5CEA8" TextWrapping="Wrap"/></DockPanel>
+          <DockPanel>
+           <TextBlock Text="새 값" Width="60"/>
+           <Button DockPanel.Dock="Right" Content="삭제로 추가" Style="{DynamicResource DangerBtn}" Margin="4,0,0,0" Command="{Binding AddRemovalCommand}"
+                   ToolTip="이 상수를 지웠을 때의 영향을 봅니다 (아직 쓰는 곳은 컴파일 오류로 표시)."/>
+           <Button DockPanel.Dock="Right" Content="값 변경 추가" Style="{DynamicResource DarkBtn}" Margin="4,0,0,0" Command="{Binding AddValueChangeCommand}"/>
+           <TextBox x:Name="NewValueBox" Text="{Binding NewValue, UpdateSourceTrigger=PropertyChanged}" KeyDown="NewValueBox_KeyDown"
+                    ToolTip="숫자나 식을 그대로 적습니다. 예: 20, (MODULE_COUNT * 2)"/>
+          </DockPanel>
+         </StackPanel>
+
+         <!-- enum -->
+         <StackPanel Visibility="{Binding IsEnumSelected, Converter={x:Static local:BoolToVisConverter.Instance}}">
+          <TextBlock Text="체크 = 삭제 · 새 값 입력 = 값 변경 (빈칸 = 그대로, '자동' = 명시 값 지우기) · 바로 목록에 반영"
+                     Style="{StaticResource Hint}" Margin="0,0,0,4"/>
+          <DataGrid ItemsSource="{Binding EnumeratorRows}" Style="{StaticResource DarkGrid}" IsReadOnly="False" MaxHeight="176" MinHeight="70"
+                    SelectionUnit="Cell" CanUserSortColumns="False" RowHeight="22">
+           <DataGrid.Columns>
+            <DataGridTemplateColumn Header="삭제" Width="44">
+             <DataGridTemplateColumn.CellTemplate><DataTemplate>
+              <CheckBox IsChecked="{Binding IsRemoved, UpdateSourceTrigger=PropertyChanged}" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+             </DataTemplate></DataGridTemplateColumn.CellTemplate>
+            </DataGridTemplateColumn>
+            <DataGridTemplateColumn Header="이름" Width="*">
+             <DataGridTemplateColumn.CellTemplate><DataTemplate>
+              <TextBlock Text="{Binding Name}" Margin="4,0">
+               <TextBlock.Style><Style TargetType="TextBlock"><Setter Property="Foreground" Value="#DCDCAA"/><Style.Triggers>
+                <DataTrigger Binding="{Binding IsRemoved}" Value="True"><Setter Property="TextDecorations" Value="Strikethrough"/><Setter Property="Foreground" Value="#F48771"/></DataTrigger>
+               </Style.Triggers></Style></TextBlock.Style>
+              </TextBlock>
+             </DataTemplate></DataGridTemplateColumn.CellTemplate>
+            </DataGridTemplateColumn>
+            <DataGridTextColumn Header="명시 값" Binding="{Binding Expression}" Width="90" IsReadOnly="True"/>
+            <DataGridTextColumn Header="현재 값" Binding="{Binding Value}" Width="60" IsReadOnly="True"/>
+            <DataGridTemplateColumn Header="새 값" Width="90">
+             <DataGridTemplateColumn.CellTemplate><DataTemplate>
+              <TextBox Text="{Binding NewValue, UpdateSourceTrigger=LostFocus}" KeyDown="EnumValueBox_KeyDown" BorderThickness="0" Background="#2D3036" Padding="2,0"/>
+             </DataTemplate></DataGridTemplateColumn.CellTemplate>
+            </DataGridTemplateColumn>
+           </DataGrid.Columns>
+          </DataGrid>
+          <Grid Margin="0,6,0,0">
+           <Grid.ColumnDefinitions>
+            <ColumnDefinition Width="Auto"/><ColumnDefinition Width="*" MinWidth="70"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="52"/>
+            <ColumnDefinition Width="Auto"/><ColumnDefinition Width="*" MinWidth="90"/><ColumnDefinition Width="Auto"/>
+           </Grid.ColumnDefinitions>
+           <TextBlock Text="멤버 추가" Margin="0,0,6,0"/>
+           <TextBox Grid.Column="1" Text="{Binding NewMemberName, UpdateSourceTrigger=PropertyChanged}" ToolTip="추가할 멤버 이름"/>
+           <TextBlock Grid.Column="2" Text=" = "/>
+           <TextBox Grid.Column="3" Text="{Binding NewMemberValue, UpdateSourceTrigger=PropertyChanged}" ToolTip="값 (비우면 이전 멤버+1)"/>
+           <TextBlock Grid.Column="4" Text="  위치 "/>
+           <ComboBox Grid.Column="5" ItemsSource="{Binding InsertPositions}" SelectedItem="{Binding NewMemberPosition}" ToolTip="새 멤버를 넣을 위치">
+            <ComboBox.ItemContainerStyle><Style TargetType="ComboBoxItem"><Setter Property="Foreground" Value="Black"/></Style></ComboBox.ItemContainerStyle>
+           </ComboBox>
+           <Button Grid.Column="6" Content="추가" Style="{DynamicResource DarkBtn}" Margin="4,0,0,0" Command="{Binding AddEnumMemberCommand}"/>
+          </Grid>
+         </StackPanel>
+         <TextBlock Text="{Binding EditorMessage}" Foreground="#C8C88A" FontSize="11" Margin="0,4,0,0" TextWrapping="Wrap"/>
+        </StackPanel>
+       </Border>
+      </Grid>
+     </TabItem>
+
+     <TabItem Header="선언문 직접 입력" Style="{StaticResource InnerTab}">
+      <DockPanel>
+       <TextBlock DockPanel.Dock="Top" Style="{StaticResource Hint}" Margin="0,0,0,6"
+                  Text="바뀐 뒤의 선언을 붙여넣으세요. 같은 이름의 원래 선언(#define, const, enum, struct/union, typedef)을 통째로 바꿔서 분석하고, 없는 이름이면 새 선언으로 넣습니다. struct 멤버 추가·삭제·타입 변경처럼 항목 선택으로 표현하기 어려운 변경에 씁니다."/>
+       <DockPanel DockPanel.Dock="Top" Margin="0,0,0,6">
+        <TextBlock Text="원문 불러오기" Margin="0,0,6,0"/>
+        <Button DockPanel.Dock="Right" Content="불러오기" Style="{DynamicResource DarkBtn}" Margin="4,0,0,0" Command="{Binding LoadDeclarationCommand}"/>
+        <TextBox Text="{Binding DeclarationLookupName, UpdateSourceTrigger=PropertyChanged}" KeyDown="LookupBox_KeyDown"
+                 ToolTip="이름을 넣고 불러오면 현재 헤더의 원래 선언이 아래에 들어옵니다. 고쳐서 추가하세요."/>
+       </DockPanel>
+       <StackPanel DockPanel.Dock="Bottom" Margin="0,6,0,0">
+        <Button Content="선언문을 변경점으로 추가" Style="{DynamicResource DarkBtn}" HorizontalAlignment="Left" Command="{Binding AddDeclarationsCommand}"/>
+        <TextBlock Text="{Binding DeclarationMessage}" Foreground="#C8C88A" FontSize="11" Margin="0,4,0,0" TextWrapping="Wrap"/>
+       </StackPanel>
+       <TextBox Text="{Binding DeclarationText, UpdateSourceTrigger=PropertyChanged}" AcceptsReturn="True" AcceptsTab="True"
+                VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Auto" TextWrapping="NoWrap" VerticalContentAlignment="Top"
+                Background="#1B1D20" FontSize="12"/>
+      </DockPanel>
+     </TabItem>
+    </TabControl>
+
+    <DockPanel Grid.Row="1" Margin="0,8,0,4">
+     <Button DockPanel.Dock="Right" Content="전체 삭제" Style="{DynamicResource DangerBtn}" Command="{Binding ClearChangesCommand}"/>
+     <TextBlock Text="{Binding ChangesHeader}" Style="{StaticResource SectionTitle}"/>
+    </DockPanel>
+    <ListBox Grid.Row="2" Style="{StaticResource DarkList}" ItemsSource="{Binding Changes}">
+     <ListBox.ItemTemplate><DataTemplate>
+      <DockPanel>
+       <Button DockPanel.Dock="Right" Content="✕" Background="Transparent" Foreground="#AAA" BorderThickness="0" Padding="6,0"
+               Command="{Binding DataContext.RemoveChangeCommand, RelativeSource={RelativeSource AncestorType=UserControl}}" CommandParameter="{Binding}"/>
+       <Border Style="{StaticResource Badge}"><TextBlock Text="{Binding Category}" FontSize="10" Foreground="#C5D3E0"/></Border>
+       <TextBlock Text="{Binding Description}" ToolTip="{Binding Description}" Foreground="#E0E0E0" TextTrimming="CharacterEllipsis"/>
+      </DockPanel>
+     </DataTemplate></ListBox.ItemTemplate>
+    </ListBox>
+    <TextBlock Grid.Row="2" Text="입력한 변경점이 여기에 쌓입니다. 여러 개를 함께 분석합니다." Style="{StaticResource Hint}" Margin="10" IsHitTestVisible="False"
+               Visibility="{Binding Changes.Count, Converter={x:Static local:ZeroToVisibleConverter.Instance}}"/>
+    <Button Grid.Row="3" Content="▶  영향 분석" Style="{StaticResource AnalyzeButton}" Margin="0,8,0,0"
+            Command="{Binding AnalyzeCommand}" ToolTip="헤더를 다시 읽고, 변경점을 적용한 수정본과 원본을 각각 파싱해 비교합니다. 파일은 고치지 않습니다."/>
+   </Grid>
+
+   <GridSplitter Grid.Column="1" Width="5" HorizontalAlignment="Stretch" Background="#333"/>
+
+   <!-- 결과 -->
+   <Grid Grid.Column="2" Margin="4,8,8,8">
+    <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="*"/><RowDefinition Height="5"/><RowDefinition Height="130" MinHeight="60"/></Grid.RowDefinitions>
+    <TextBlock Text="{Binding Summary}" Foreground="#D8EEFF" FontWeight="SemiBold" TextWrapping="Wrap" Margin="2,0,0,6"/>
+    <Border Grid.Row="1" Background="#3A1F1F" BorderBrush="#A04848" BorderThickness="1" Padding="8,5" Margin="0,0,0,6"
+            Visibility="{Binding HasError, Converter={x:Static local:BoolToVisConverter.Instance}}">
+     <TextBlock Text="{Binding ErrorText}" Foreground="#FFB4B4" TextWrapping="Wrap"/>
+    </Border>
+    <TabControl Grid.Row="2" Background="#1E2023" BorderBrush="#465160" Padding="4">
+     <TabItem Header="{Binding StructTabHeader}" Style="{StaticResource InnerTab}">
+      <DockPanel>
+       <WrapPanel DockPanel.Dock="Top" Margin="0,0,0,4">
+        <CheckBox Content="offset만 이동한 항목 표시" IsChecked="{Binding ShowOffsetOnly}" Foreground="#DDD" VerticalAlignment="Center" Margin="0,0,12,0"/>
+        <Button Content="모두 펼치기" Command="{Binding ExpandAllCommand}" Margin="0,0,4,0" Padding="8,2"/>
+        <Button Content="모두 접기" Command="{Binding CollapseAllCommand}" Margin="0,0,16,0" Padding="8,2"/>
+        <Border Width="10" Height="10" Background="#E8A33D" Margin="0,0,4,0"/><TextBlock Text="직접 영향" Margin="0,0,10,0" FontSize="11"/>
+        <Border Width="10" Height="10" Background="#6FA8DC" Margin="0,0,4,0"/><TextBlock Text="하위 변경" Margin="0,0,10,0" FontSize="11"/>
+        <Border Width="10" Height="10" Background="#7A7F87" Margin="0,0,4,0"/><TextBlock Text="offset 이동" Margin="0,0,10,0" FontSize="11"/>
+        <Border Width="10" Height="10" Background="#6CC070" Margin="0,0,4,0"/><TextBlock Text="추가" Margin="0,0,10,0" FontSize="11"/>
+        <Border Width="10" Height="10" Background="#E06C6C" Margin="0,0,4,0"/><TextBlock Text="삭제" FontSize="11"/>
+       </WrapPanel>
+       <DataGrid x:Name="ImpactGrid" Style="{StaticResource DarkGrid}" ItemsSource="{Binding Rows}" SelectedItem="{Binding SelectedRow}"
+                 CanUserSortColumns="False" PreviewKeyDown="ImpactGrid_PreviewKeyDown" RowHeight="22">
+        <DataGrid.RowStyle>
+         <Style TargetType="DataGridRow">
+          <Setter Property="BorderThickness" Value="4,0,0,0"/><Setter Property="BorderBrush" Value="Transparent"/>
+          <Style.Triggers>
+           <DataTrigger Binding="{Binding Category}" Value="Direct"><Setter Property="BorderBrush" Value="#E8A33D"/><Setter Property="Background" Value="#2E2618"/></DataTrigger>
+           <DataTrigger Binding="{Binding Category}" Value="Container"><Setter Property="BorderBrush" Value="#6FA8DC"/></DataTrigger>
+           <DataTrigger Binding="{Binding Category}" Value="OffsetOnly"><Setter Property="BorderBrush" Value="#7A7F87"/><Setter Property="Foreground" Value="#9AA0A8"/></DataTrigger>
+           <DataTrigger Binding="{Binding Category}" Value="Added"><Setter Property="BorderBrush" Value="#6CC070"/><Setter Property="Background" Value="#1C2B1D"/></DataTrigger>
+           <DataTrigger Binding="{Binding Category}" Value="Removed"><Setter Property="BorderBrush" Value="#E06C6C"/><Setter Property="Background" Value="#2E1C1C"/></DataTrigger>
+           <DataTrigger Binding="{Binding IsRoot}" Value="True"><Setter Property="FontWeight" Value="Bold"/></DataTrigger>
+          </Style.Triggers>
+         </Style>
+        </DataGrid.RowStyle>
+        <DataGrid.Columns>
+         <DataGridTemplateColumn Header="NAME" Width="260">
+          <DataGridTemplateColumn.CellTemplate><DataTemplate>
+           <StackPanel Orientation="Horizontal" Margin="{Binding Indent}">
+            <ToggleButton Style="{DynamicResource ExpanderToggleStyle}" IsChecked="{Binding IsExpanded}"
+                          Visibility="{Binding HasChildren, Converter={x:Static local:BoolToVisConverter.Instance}}"/>
+            <Border Width="16" Visibility="{Binding HasChildren, Converter={x:Static local:InverseBoolToVisConverter.Instance}}"/>
+            <TextBlock Text="{Binding Name}" Foreground="{Binding Foreground, RelativeSource={RelativeSource AncestorType=DataGridRow}}" Margin="2,0,0,0"/>
+           </StackPanel>
+          </DataTemplate></DataGridTemplateColumn.CellTemplate>
+         </DataGridTemplateColumn>
+         <DataGridTextColumn Header="TYPE" Binding="{Binding TypeText}" Width="190"/>
+         <DataGridTextColumn Header="OFFSET" Binding="{Binding OffsetText}" Width="130"/>
+         <DataGridTextColumn Header="SIZE" Binding="{Binding SizeText}" Width="130"/>
+         <DataGridTextColumn Header="변경 내용" Binding="{Binding Reason}" Width="*">
+          <DataGridTextColumn.ElementStyle><Style TargetType="TextBlock"><Setter Property="ToolTip" Value="{Binding Reason}"/><Setter Property="TextTrimming" Value="CharacterEllipsis"/></Style></DataGridTextColumn.ElementStyle>
+         </DataGridTextColumn>
+        </DataGrid.Columns>
+       </DataGrid>
+      </DockPanel>
+     </TabItem>
+     <TabItem Header="{Binding SymbolTabHeader}" Style="{StaticResource InnerTab}">
+      <DataGrid Style="{StaticResource DarkGrid}" ItemsSource="{Binding SymbolResults}" SelectedItem="{Binding SelectedSymbolResult}" CanUserSortColumns="True" RowHeight="22">
+       <DataGrid.Columns>
+        <DataGridTextColumn Header="출처" Binding="{Binding OriginLabel}" Width="72"/>
+        <DataGridTextColumn Header="종류" Binding="{Binding Kind}" Width="80"/>
+        <DataGridTextColumn Header="이름" Binding="{Binding Name}" Width="180"/>
+        <DataGridTextColumn Header="enum" Binding="{Binding Owner}" Width="120"/>
+        <DataGridTextColumn Header="변경" Binding="{Binding ChangeLabel}" Width="50"/>
+        <DataGridTextColumn Header="이전" Binding="{Binding Before}" Width="110"/>
+        <DataGridTextColumn Header="이후" Binding="{Binding After}" Width="110"/>
+        <DataGridTextColumn Header="위치" Binding="{Binding Location}" Width="*"/>
+       </DataGrid.Columns>
+      </DataGrid>
+     </TabItem>
+     <TabItem Header="{Binding DiagnosticTabHeader}" Style="{StaticResource InnerTab}">
+      <Grid>
+       <ListBox Style="{StaticResource DarkList}" ItemsSource="{Binding Diagnostics}">
+        <ListBox.ItemTemplate><DataTemplate><TextBlock Text="{Binding}" Foreground="#FFB4B4" TextWrapping="Wrap" Margin="0,2"/></DataTemplate></ListBox.ItemTemplate>
+       </ListBox>
+       <TextBlock Text="수정본에서 새로 생긴 컴파일 오류가 여기에 표시됩니다. (삭제한 이름을 아직 쓰는 곳 등)" Style="{StaticResource Hint}" Margin="10" IsHitTestVisible="False"
+                  Visibility="{Binding Diagnostics.Count, Converter={x:Static local:ZeroToVisibleConverter.Instance}}"/>
+      </Grid>
+     </TabItem>
+    </TabControl>
+    <GridSplitter Grid.Row="3" Height="5" HorizontalAlignment="Stretch" Background="#333"/>
+    <DockPanel Grid.Row="4">
+     <DockPanel DockPanel.Dock="Top" Margin="0,2,0,2">
+      <Button DockPanel.Dock="Right" Content="복사" Command="{Binding CopyDetailCommand}" Padding="8,0"/>
+      <TextBlock Text="상세 (선택한 줄)" Style="{StaticResource Hint}"/>
+     </DockPanel>
+     <TextBox Text="{Binding DetailText, Mode=OneWay}" IsReadOnly="True" TextWrapping="Wrap" VerticalScrollBarVisibility="Auto"
+              VerticalContentAlignment="Top" Background="#1B1D20"/>
+    </DockPanel>
+   </Grid>
+  </Grid>
+ </Grid>
+</UserControl>

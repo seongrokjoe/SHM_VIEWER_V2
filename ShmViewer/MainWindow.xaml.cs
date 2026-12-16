@@ -127,7 +127,8 @@ public partial class MainWindow : Window
 
     private void Window_Drop(object sender, DragEventArgs e)
     {
-        if (WorkspaceTabs.SelectedIndex != 0) return;
+        var impactTab = WorkspaceTabs.SelectedItem == ImpactTab;
+        if (WorkspaceTabs.SelectedIndex != 0 && !impactTab) return;
         if (!e.Data.GetDataPresent(DataFormats.FileDrop))
             return;
 
@@ -135,6 +136,11 @@ public partial class MainWindow : Window
         var headers = files.Where(f =>
             f.EndsWith(".h", StringComparison.OrdinalIgnoreCase) ||
             f.EndsWith(".hpp", StringComparison.OrdinalIgnoreCase)).ToArray();
+        if (impactTab)
+        {
+            if (headers.Length > 0) ImpactViewControl.AddDroppedHeaders(headers);
+            return;
+        }
         var snapshots = files.Where(f =>
             f.EndsWith(".html", StringComparison.OrdinalIgnoreCase) ||
             f.EndsWith(".htm", StringComparison.OrdinalIgnoreCase)).ToArray();

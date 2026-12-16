@@ -8,6 +8,8 @@ public class TypeDatabase
     public Dictionary<string, string> Typedefs { get; } = new();
     public Dictionary<string, long> Defines { get; } = new();
     public Dictionary<string, string> DefineExpressions { get; } = new();
+    /// <summary>const int MAX = 10; 같은 전역 정수 상수</summary>
+    public Dictionary<string, long> Constants { get; } = new();
 
     public TypeInfo? ResolveType(string typeName)
     {
@@ -41,6 +43,9 @@ public class TypeDatabase
             return true;
 
         if (EnumConstants.TryGetValue(identifier, out value))
+            return true;
+
+        if (Constants.TryGetValue(identifier, out value))
             return true;
 
         if (!visited.Add(identifier))

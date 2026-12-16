@@ -14,6 +14,8 @@ public class MemberInfo
     public int[] ArrayDims { get; set; } = Array.Empty<int>(); // 다차원 배열 각 dimension (e.g. [2][3] → {2,3})
     public string[] ArrayDimExpressions { get; set; } = Array.Empty<string>();
     public string? UnresolvedArrayBoundExpression { get; set; }
+    /// <summary>헤더 원문의 선언자 (예: "stConf[MAX_PATHS]"). 배열 크기에 쓰인 상수 이름을 찾을 때 사용한다.</summary>
+    public string DeclaratorText { get; set; } = string.Empty;
     public bool IsPointer { get; set; }
     public bool IsBitField { get; set; }
     public int BitFieldWidth { get; set; }  // 0 = not a bitfield
