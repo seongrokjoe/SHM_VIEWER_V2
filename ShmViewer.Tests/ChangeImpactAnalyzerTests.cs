@@ -88,7 +88,9 @@ public sealed class ChangeImpactAnalyzerTests
         var stTask = Node(analysis, "tagRun.stTask");
         Assert.Equal(ImpactCategory.Direct, stTask.Category);
         Assert.True(stTask.Kinds.HasFlag(ImpactKind.CountChanged));
-        Assert.Equal(("tagTaskInfo[5]", "tagTaskInfo[3]", 40, 24), (stTask.TypeBefore, stTask.TypeAfter, stTask.SizeBefore, stTask.SizeAfter));
+        // TYPE은 헤더에 적힌 이름 그대로, 실제 숫자는 배열 크기로 따로 본다.
+        Assert.Equal(("tagTaskInfo[eTI_EOT]", "tagTaskInfo[eTI_EOT]", 40, 24), (stTask.TypeBefore, stTask.TypeAfter, stTask.SizeBefore, stTask.SizeAfter));
+        Assert.Equal(("[5]", "[3]", false), (stTask.ArrayBefore, stTask.ArrayAfter, stTask.ArrayUncertain));
         Assert.Contains(stTask.Reasons, r => r.Contains("[5] → [3]") && r.Contains("eTI_EOT: 5 → 3"));
         Assert.Contains(stTask.Reasons, r => r.Contains("배열 인덱스"));
 
@@ -156,6 +158,124 @@ public sealed class ChangeImpactAnalyzerTests
 
         Assert.True(Node(analysis, "tagRun.stTask").Kinds.HasFlag(ImpactKind.BrokenReference));
         Assert.Contains(analysis.Diagnostics, d => d.Contains("_Run.h:13") && d.Contains("eTI_EOT"));
+    }
+
+    internal const string MaxUnit = """
+        enum eMAX_UNIT
+        {
+            MAX_A = 10,
+            MAX_B = 2,
+            MAX_C = 1,
+            MAX_D = 20,
+            MAX_UNIT = (MAX_A+MAX_B+MAX_C+MAX_D),
+            MAX_NEXT
+        };
+        #define UNIT_SLOTS (MAX_UNIT * 2)
+        typedef char UnitName[8];
+        typedef struct tagUnit { int id; UnitName name; } tagUnit;
+        typedef struct tagUnitRun
+        {
+            int      head;
+            tagUnit  stUnit[MAX_UNIT];
+            int      slots[UNIT_SLOTS];
+            UnitName names[MAX_C];
+            int      tail;
+        } tagUnitRun;
+        """;
+
+    private static readonly HeaderSource[] MaxUnitSources = { new(@"C:\sctc\_unit.h", MaxUnit) };
+
+    [Fact]
+    public void RemovedMembersStillUsedInAnotherValue_AreReportedAndMarkedUncomputable()
+    {
+        var changes = new HeaderChange[] { new EnumMemberRemoval("eMAX_UNIT", "MAX_A"), new EnumMemberRemoval("eMAX_UNIT", "MAX_B") };
+
+        // 분석 전에도 같은 결과를 얻을 수 있다 (화면에서 바로 알릴 때 사용)
+        var live = Assert.Single(RemovedReferenceFinder.Find(MaxUnitSources, changes));
+        Assert.Equal((ReferenceSiteKind.EnumValue, "eMAX_UNIT", "MAX_UNIT", "(MAX_A+MAX_B+MAX_C+MAX_D)", "_unit.h:7"),
+            (live.Site, live.EnumName, live.Name, live.Expression, live.Location));
+        Assert.Equal(new[] { "MAX_A", "MAX_B" }, live.RemovedNames);
+
+        var analysis = new ChangeImpactAnalyzer().Analyze(MaxUnitSources, new[] { "tagUnitRun" }, changes);
+        Assert.True(analysis.Succeeded);
+        Assert.Single(analysis.RemovedReferences);
+
+        // clang은 오류 난 MAX_UNIT을 앞 멤버+1(=21)로 채운다. 그 값을 결과로 믿으면 안 된다.
+        var maxUnit = Symbol(analysis, "MAX_UNIT");
+        Assert.Equal((SymbolChangeKind.Unreliable, "33", "계산 불가", "계산 불가"), (maxUnit.Change, maxUnit.Before, maxUnit.After, maxUnit.ChangeLabel));
+        Assert.Equal("삭제된 MAX_A, MAX_B 참조", maxUnit.Warning);
+        Assert.Equal("앞 멤버 MAX_UNIT의 값을 계산할 수 없음", Symbol(analysis, "MAX_NEXT").Warning);
+        Assert.Equal("MAX_UNIT 값을 계산할 수 없음", Symbol(analysis, "UNIT_SLOTS").Warning);
+        Assert.Equal(new[] { "MAX_UNIT", "MAX_NEXT", "UNIT_SLOTS" }.OrderBy(n => n), analysis.UnreliableSymbols.Keys.OrderBy(n => n));
+
+        var stUnit = Node(analysis, "tagUnitRun.stUnit");
+        Assert.True(stUnit.ArrayUncertain);
+        Assert.True(stUnit.Kinds.HasFlag(ImpactKind.BrokenReference));
+        Assert.Equal("tagUnit[MAX_UNIT]", stUnit.TypeAfter);
+        Assert.Contains(stUnit.Reasons, r => r.StartsWith("배열 크기 계산 불가: MAX_UNIT") && r.Contains("삭제된 MAX_A, MAX_B 참조"));
+        Assert.True(Node(analysis, "tagUnitRun.slots").ArrayUncertain);
+
+        // 그 배열을 품은 구조체 크기와 뒤쪽 offset도 믿을 수 없다고 알린다.
+        var run = Symbol(analysis, "tagUnitRun");
+        Assert.Equal((SymbolChangeKind.Unreliable, "계산 불가"), (run.Change, run.After));
+        Assert.StartsWith("계산할 수 없는 MAX_UNIT을(를) 배열 크기로 씀", run.Warning);
+        Assert.Contains(Node(analysis, "tagUnitRun.tail").Reasons, r => r.StartsWith("offset 이동") && r.Contains("계산할 수 없는 MAX_UNIT"));
+        Assert.Contains(analysis.Structs.Single().Root!.Reasons, r => r.StartsWith("전체 크기") && r.Contains("실제와 다름"));
+    }
+
+    [Fact]
+    public void FixingTheExpressionTogether_GivesTheExpectedValues()
+    {
+        var analysis = new ChangeImpactAnalyzer().Analyze(MaxUnitSources, new[] { "tagUnitRun" }, new HeaderChange[]
+        {
+            new EnumMemberRemoval("eMAX_UNIT", "MAX_A"),
+            new EnumMemberRemoval("eMAX_UNIT", "MAX_B"),
+            new EnumMemberValueChange("eMAX_UNIT", "MAX_UNIT", "(MAX_A+MAX_B+MAX_C+MAX_D)", "(MAX_C+MAX_D)")
+        });
+
+        Assert.True(analysis.Succeeded);
+        Assert.Empty(analysis.RemovedReferences);
+        Assert.Empty(analysis.UnreliableSymbols);
+        Assert.Empty(analysis.Diagnostics);
+        Assert.Equal(("33", "21", SymbolChangeKind.Changed), (Symbol(analysis, "MAX_UNIT").Before, Symbol(analysis, "MAX_UNIT").After, Symbol(analysis, "MAX_UNIT").Change));
+        Assert.Equal(("66", "42"), (Symbol(analysis, "UNIT_SLOTS").Before, Symbol(analysis, "UNIT_SLOTS").After));
+
+        var stUnit = Node(analysis, "tagUnitRun.stUnit");
+        Assert.Equal(("tagUnit[MAX_UNIT]", "tagUnit[MAX_UNIT]", "[33]", "[21]"), (stUnit.TypeBefore, stUnit.TypeAfter, stUnit.ArrayBefore, stUnit.ArrayAfter));
+        Assert.Contains(stUnit.Reasons, r => r.Contains("[33] → [21]") && r.Contains("MAX_UNIT: 33 → 21"));
+        var slots = Node(analysis, "tagUnitRun.slots");
+        Assert.Equal(("int[UNIT_SLOTS]", "[66]", "[42]"), (slots.TypeAfter, slots.ArrayBefore, slots.ArrayAfter));
+        // typedef 배열은 원문에 없는 차원을 숫자로 붙인다.
+        var names = Node(analysis, "tagUnitRun.names");
+        Assert.Equal(("char[MAX_C][8]", "[1][8]"), (names.TypeAfter, names.ArrayAfter));
+    }
+
+    [Fact]
+    public void ReferenceFinder_TellsWhereEachRemovedNameIsStillUsed()
+    {
+        var source = new HeaderSource(@"C:\h\limits.h", """
+            #define LIMIT_A 4
+            #define LIMIT_SUM (LIMIT_A + 1)
+            const int C_LIMIT = LIMIT_A * 2, C_OTHER = 3;
+            #ifdef LIMIT_A
+            #endif
+            enum E { E_A = LIMIT_A, E_B };   // LIMIT_A in comment
+            typedef struct tagS { int v[LIMIT_A]; int w[LIMIT_A]; } tagS;
+            """);
+
+        var found = RemovedReferenceFinder.Find(new[] { source }, new HeaderChange[] { new ConstantRemoval(HeaderSymbolKind.Define, "LIMIT_A", "4") });
+
+        Assert.Equal(new[]
+        {
+            (ReferenceSiteKind.DefineValue, "LIMIT_SUM", 2, 1),
+            (ReferenceSiteKind.ConstValue, "C_LIMIT", 3, 1),
+            (ReferenceSiteKind.Other, string.Empty, 4, 1),
+            (ReferenceSiteKind.EnumValue, "E_A", 6, 1),
+            (ReferenceSiteKind.Declaration, "tagS", 7, 2),
+        }, found.Select(r => (r.Site, r.Name, r.Line, r.Count)));
+        Assert.Equal("struct tagS", found[^1].Title);
+        Assert.Equal("enum E · E_A", found[3].Title);
+        Assert.Empty(RemovedReferenceFinder.Find(new[] { source }, new HeaderChange[] { new ConstantValueChange(HeaderSymbolKind.Define, "LIMIT_A", "4", "5") }));
     }
 
     [Fact]

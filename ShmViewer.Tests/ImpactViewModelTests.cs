@@ -110,7 +110,8 @@ public sealed class ImpactViewModelTests : IDisposable
         Assert.StartsWith("영향받은 구조체 1/1개", vm.Summary);
         var stTask = vm.Rows.Single(r => r.Node?.Path == "tagRun.stTask");
         Assert.Equal("Direct", stTask.Category);
-        Assert.Equal("tagTaskInfo[5] → tagTaskInfo[3]", stTask.TypeText);
+        Assert.Equal("tagTaskInfo[eTI_EOT]", stTask.TypeText);
+        Assert.Equal("[5] → [3] (-2)", stTask.ArrayText);
         Assert.Equal("40 → 24 (-16)", stTask.SizeText);
         Assert.Contains(vm.SymbolResults, s => s.Name == "eTI_EOT" && s.After == "3");
 
@@ -195,6 +196,100 @@ public sealed class ImpactViewModelTests : IDisposable
         await vm.AnalyzeCommand.ExecuteAsync(null);
         Assert.Contains(vm.Diagnostics, d => d.Contains("MODULE_COUNT"));
         Assert.Contains(vm.SymbolResults, s => s.Name == "MODULE_COUNT" && s.Change == SymbolChangeKind.Removed && s.References.Count == 2);
+    }
+
+    [Fact]
+    public async Task RemovedMembersStillUsed_AreShownFixableAndConfirmedBeforeAnalysis()
+    {
+        var unitPath = Path.Combine(_directory, "_unit.h");
+        File.WriteAllText(unitPath, ChangeImpactAnalyzerTests.MaxUnit);
+        var answer = false;
+        var vm = new ImpactViewModel(new MemoryStore(), m => { _confirmations.Add(m); return answer; }) { ShowSctcNotice = () => { } };
+        vm.AddHeaderFiles(new[] { unitPath });
+        await vm.Initialization;
+        vm.NewTargetName = "tagUnitRun";
+        vm.AddTargetCommand.Execute(null);
+
+        Select(vm, "eMAX_UNIT");
+        vm.EnumeratorRows.Single(r => r.Name == "MAX_A").IsRemoved = true;
+        vm.EnumeratorRows.Single(r => r.Name == "MAX_B").IsRemoved = true;
+        await vm.ReferenceCheck;
+
+        // 삭제한 멤버를 아직 쓰는 MAX_UNIT을 바로 알려준다.
+        var warning = Assert.Single(vm.ReferenceWarnings);
+        Assert.True(vm.HasReferenceWarnings);
+        Assert.Equal(("enum eMAX_UNIT · MAX_UNIT", "삭제된 MAX_A, MAX_B 사용", true), (warning.Title, warning.RemovedLabel, warning.CanEditValue));
+        Assert.Equal("(MAX_A+MAX_B+MAX_C+MAX_D)", warning.EditText);
+        Assert.True(vm.EnumeratorRows.Single(r => r.Name == "MAX_UNIT").HasWarning);
+        Assert.False(vm.EnumeratorRows.Single(r => r.Name == "MAX_C").HasWarning);
+
+        // 분석 전에 묻고, 아니요면 분석하지 않는다.
+        await vm.AnalyzeCommand.ExecuteAsync(null);
+        Assert.Contains("삭제한 항목을 아직 쓰는 곳이 1곳", _confirmations.Last());
+        Assert.Contains("enum eMAX_UNIT · MAX_UNIT (_unit.h:7)", _confirmations.Last());
+        Assert.Empty(vm.Rows);
+
+        // 그대로 분석하면 결과에 '계산 불가'로 표시한다.
+        answer = true;
+        await vm.AnalyzeCommand.ExecuteAsync(null);
+        Assert.Contains("계산 불가 3개", vm.Summary);
+        Assert.True(vm.HasResultWarning);
+        Assert.Contains(vm.SymbolResults, s => s.Name == "MAX_UNIT" && s.ChangeLabel == "계산 불가");
+        var uncertain = vm.Rows.Single(r => r.Node?.Path == "tagUnitRun.stUnit");
+        Assert.Equal(("tagUnit[MAX_UNIT]", "[33] → 계산 불가"), (uncertain.TypeText, uncertain.ArrayText));
+
+        // 그 자리에서 식을 고치면 변경점이 들어가고 경고가 사라진다.
+        warning.EditText = "(MAX_A+MAX_C+MAX_D)";
+        warning.ApplyCommand.Execute(null);
+        Assert.Contains("MAX_A", vm.ReferenceMessage);
+        warning.EditText = "(MAX_C+MAX_D)";
+        warning.ApplyCommand.Execute(null);
+        Assert.Contains(vm.Changes, c => c.Description == "eMAX_UNIT: MAX_UNIT = (MAX_A+MAX_B+MAX_C+MAX_D) → = (MAX_C+MAX_D)");
+        await vm.ReferenceCheck;
+        Assert.Empty(vm.ReferenceWarnings);
+        Assert.Equal("(MAX_C+MAX_D)", vm.EnumeratorRows.Single(r => r.Name == "MAX_UNIT").NewValue);
+
+        var asked = _confirmations.Count;
+        await vm.AnalyzeCommand.ExecuteAsync(null);
+        Assert.Equal(asked, _confirmations.Count);
+        Assert.False(vm.HasResultWarning);
+        Assert.Contains(vm.SymbolResults, s => s.Name == "MAX_UNIT" && s.Before == "33" && s.After == "21");
+        var stUnit = vm.Rows.Single(r => r.Node?.Path == "tagUnitRun.stUnit");
+        Assert.Equal(("tagUnit[MAX_UNIT]", "[33] → [21] (-12)"), (stUnit.TypeText, stUnit.ArrayText));
+        vm.SelectedRow = stUnit;
+        Assert.Contains("배열   : [33] → [21] (-12)", vm.DetailText);
+    }
+
+    [Fact]
+    public async Task RemovedNameUsedInStruct_OpensDeclarationForEditing()
+    {
+        var vm = await LoadedAsync();
+        Select(vm, "eTask_ID");
+        vm.EnumeratorRows.Single(r => r.Name == "eTI_EOT").IsRemoved = true;
+        await vm.ReferenceCheck;
+
+        var warning = Assert.Single(vm.ReferenceWarnings);
+        Assert.Equal(("struct tagRun", false, true), (warning.Title, warning.CanEditValue, warning.CanOpenDeclaration));
+        Assert.Contains("stTask[eTI_EOT]", warning.Code);
+
+        warning.OpenDeclarationCommand.Execute(null);
+        Assert.Equal(1, vm.SelectedInputTab);
+        Assert.StartsWith("typedef struct tagRun", vm.DeclarationText);
+
+        vm.DeclarationText = vm.DeclarationText.Replace("stTask[eTI_EOT]", "stTask[eTI_PLACE]");
+        vm.AddDeclarationsCommand.Execute(null);
+        await vm.ReferenceCheck;
+        Assert.Empty(vm.ReferenceWarnings);
+
+        // 선언문으로 바꾼 선언 안에서 다시 쓰면 그 선언문을 열어 고치게 한다.
+        vm.DeclarationText = vm.Changes.OfType<DeclarationReplacement>().Single().Text.Replace("eTI_PLACE", "eTI_EOT");
+        vm.AddDeclarationsCommand.Execute(null);
+        await vm.ReferenceCheck;
+        warning = Assert.Single(vm.ReferenceWarnings);
+        Assert.True(warning.CanOpenDeclaration);
+        vm.DeclarationText = string.Empty;
+        warning.OpenDeclarationCommand.Execute(null);
+        Assert.Contains("stTask[eTI_EOT]", vm.DeclarationText);
     }
 
     [Fact]

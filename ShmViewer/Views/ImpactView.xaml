@@ -178,8 +178,10 @@
 
    <!-- 변경점 입력 -->
    <Grid Margin="8,8,4,8">
-    <Grid.RowDefinitions><RowDefinition Height="*" MinHeight="260"/><RowDefinition Height="Auto"/><RowDefinition Height="120" MinHeight="60"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
-    <TabControl Background="#1E2023" BorderBrush="#465160" Padding="6">
+    <Grid.RowDefinitions>
+     <RowDefinition Height="*" MinHeight="260"/><RowDefinition Height="Auto"/><RowDefinition Height="120" MinHeight="60"/><RowDefinition Height="Auto"/>
+    </Grid.RowDefinitions>
+    <TabControl Background="#1E2023" BorderBrush="#465160" Padding="6" SelectedIndex="{Binding SelectedInputTab}">
      <TabItem Header="항목 선택" Style="{StaticResource InnerTab}">
       <Grid>
        <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*" MinHeight="120"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
@@ -228,28 +230,39 @@
          <StackPanel Visibility="{Binding IsEnumSelected, Converter={x:Static local:BoolToVisConverter.Instance}}">
           <TextBlock Text="체크 = 삭제 · 새 값 입력 = 값 변경 (빈칸 = 그대로, '자동' = 명시 값 지우기) · 바로 목록에 반영"
                      Style="{StaticResource Hint}" Margin="0,0,0,4"/>
-          <DataGrid ItemsSource="{Binding EnumeratorRows}" Style="{StaticResource DarkGrid}" IsReadOnly="False" MaxHeight="176" MinHeight="70"
-                    SelectionUnit="Cell" CanUserSortColumns="False" RowHeight="22">
+          <!-- 식이 길면 가로로 스크롤한다. 열 너비는 가장 긴 이름·식에 맞춘다(코드 비하인드). 삭제·이름 열은 고정해 스크롤해도 어느 멤버인지 보인다. -->
+          <DataGrid x:Name="EnumGrid" ItemsSource="{Binding EnumeratorRows}" Style="{StaticResource DarkGrid}" IsReadOnly="False" MaxHeight="176" MinHeight="70"
+                    SelectionUnit="Cell" CanUserSortColumns="False" RowHeight="22" FrozenColumnCount="2"
+                    HorizontalScrollBarVisibility="Auto" CanUserResizeColumns="True" SizeChanged="EnumGrid_SizeChanged">
            <DataGrid.Columns>
-            <DataGridTemplateColumn Header="삭제" Width="44">
+            <DataGridTemplateColumn Header="삭제" Width="50" CanUserResize="False">
              <DataGridTemplateColumn.CellTemplate><DataTemplate>
               <CheckBox IsChecked="{Binding IsRemoved, UpdateSourceTrigger=PropertyChanged}" HorizontalAlignment="Center" VerticalAlignment="Center"/>
              </DataTemplate></DataGridTemplateColumn.CellTemplate>
             </DataGridTemplateColumn>
-            <DataGridTemplateColumn Header="이름" Width="*">
+            <DataGridTemplateColumn x:Name="EnumNameColumn" Header="이름" Width="110" MinWidth="80">
              <DataGridTemplateColumn.CellTemplate><DataTemplate>
-              <TextBlock Text="{Binding Name}" Margin="4,0">
+              <TextBlock Text="{Binding Name}" Margin="4,0" ToolTip="{Binding Name}">
                <TextBlock.Style><Style TargetType="TextBlock"><Setter Property="Foreground" Value="#DCDCAA"/><Style.Triggers>
                 <DataTrigger Binding="{Binding IsRemoved}" Value="True"><Setter Property="TextDecorations" Value="Strikethrough"/><Setter Property="Foreground" Value="#F48771"/></DataTrigger>
                </Style.Triggers></Style></TextBlock.Style>
               </TextBlock>
              </DataTemplate></DataGridTemplateColumn.CellTemplate>
             </DataGridTemplateColumn>
-            <DataGridTextColumn Header="명시 값" Binding="{Binding Expression}" Width="90" IsReadOnly="True"/>
-            <DataGridTextColumn Header="현재 값" Binding="{Binding Value}" Width="60" IsReadOnly="True"/>
-            <DataGridTemplateColumn Header="새 값" Width="90">
+            <DataGridTemplateColumn x:Name="EnumExpressionColumn" Header="명시 값" Width="80" MinWidth="60" IsReadOnly="True">
              <DataGridTemplateColumn.CellTemplate><DataTemplate>
-              <TextBox Text="{Binding NewValue, UpdateSourceTrigger=LostFocus}" KeyDown="EnumValueBox_KeyDown" BorderThickness="0" Background="#2D3036" Padding="2,0"/>
+              <TextBlock Text="{Binding Expression}" ToolTip="{Binding ExpressionTooltip}" Margin="4,0,8,0" VerticalAlignment="Center">
+               <TextBlock.Style><Style TargetType="TextBlock"><Style.Triggers>
+                <DataTrigger Binding="{Binding HasWarning}" Value="True"><Setter Property="Foreground" Value="#F0C674"/><Setter Property="TextDecorations" Value="Underline"/></DataTrigger>
+               </Style.Triggers></Style></TextBlock.Style>
+              </TextBlock>
+             </DataTemplate></DataGridTemplateColumn.CellTemplate>
+            </DataGridTemplateColumn>
+            <DataGridTextColumn Header="현재 값" Binding="{Binding Value}" Width="60" IsReadOnly="True"/>
+            <DataGridTemplateColumn x:Name="EnumNewValueColumn" Header="새 값" Width="140" MinWidth="80">
+             <DataGridTemplateColumn.CellTemplate><DataTemplate>
+              <TextBox Text="{Binding NewValue, UpdateSourceTrigger=LostFocus}" KeyDown="EnumValueBox_KeyDown" BorderThickness="0" Background="#2D3036" Padding="2,0"
+                       ToolTip="{Binding NewValue}"/>
              </DataTemplate></DataGridTemplateColumn.CellTemplate>
             </DataGridTemplateColumn>
            </DataGrid.Columns>
@@ -323,10 +336,61 @@
    <Grid Grid.Column="2" Margin="4,8,8,8">
     <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="*"/><RowDefinition Height="5"/><RowDefinition Height="130" MinHeight="60"/></Grid.RowDefinitions>
     <TextBlock Text="{Binding Summary}" Foreground="#D8EEFF" FontWeight="SemiBold" TextWrapping="Wrap" Margin="2,0,0,6"/>
-    <Border Grid.Row="1" Background="#3A1F1F" BorderBrush="#A04848" BorderThickness="1" Padding="8,5" Margin="0,0,0,6"
-            Visibility="{Binding HasError, Converter={x:Static local:BoolToVisConverter.Instance}}">
-     <TextBlock Text="{Binding ErrorText}" Foreground="#FFB4B4" TextWrapping="Wrap"/>
-    </Border>
+    <StackPanel Grid.Row="1">
+     <Border Background="#3A1F1F" BorderBrush="#A04848" BorderThickness="1" Padding="8,5" Margin="0,0,0,6"
+             Visibility="{Binding HasError, Converter={x:Static local:BoolToVisConverter.Instance}}">
+      <TextBlock Text="{Binding ErrorText}" Foreground="#FFB4B4" TextWrapping="Wrap"/>
+     </Border>
+
+     <!-- 삭제한 항목을 아직 쓰는 곳: 함께 고치지 않으면 값이 틀어진다. 변경점이 바뀔 때마다 다시 찾는다. -->
+     <Border Background="#2E2A1C" BorderBrush="#B8963A" BorderThickness="1" Padding="8,6" Margin="0,0,0,6"
+             Visibility="{Binding HasReferenceWarnings, Converter={x:Static local:BoolToVisConverter.Instance}}">
+      <StackPanel>
+       <DockPanel>
+        <TextBlock Text="{Binding ReferenceWarningHeader}" Foreground="#F0C674" FontWeight="Bold" VerticalAlignment="Center"/>
+        <TextBlock Style="{StaticResource Hint}" Margin="12,0,0,0" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" TextWrapping="NoWrap"
+                   Text="함께 고치지 않으면 컴파일 오류가 나고 그 값과 이 값을 쓰는 배열 크기·offset이 잘못 계산됩니다."/>
+       </DockPanel>
+       <ScrollViewer MaxHeight="180" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Margin="0,4,0,0">
+        <ItemsControl ItemsSource="{Binding ReferenceWarnings}">
+         <ItemsControl.ItemTemplate><DataTemplate>
+          <Border BorderBrush="#4A4430" BorderThickness="0,1,0,0" Padding="0,4" ToolTip="{Binding Tooltip}">
+           <StackPanel>
+            <DockPanel>
+             <TextBlock DockPanel.Dock="Right" Text="{Binding Location}" Foreground="#8A96A3" FontSize="11" Margin="8,0,0,0"/>
+             <TextBlock Text="{Binding Title}" Foreground="#DCDCAA" FontWeight="SemiBold"/>
+             <TextBlock Text="{Binding RemovedLabel}" Foreground="#F48771" Margin="10,0,0,0" TextTrimming="CharacterEllipsis"/>
+            </DockPanel>
+            <DockPanel Margin="0,3,0,0" Visibility="{Binding CanEditValue, Converter={x:Static local:BoolToVisConverter.Instance}}">
+             <TextBlock Text="{Binding EditLabel}" Foreground="#9CDCFE" FontFamily="Consolas" VerticalAlignment="Center" Margin="0,0,6,0"/>
+             <Button DockPanel.Dock="Right" Content="적용" Style="{DynamicResource DarkBtn}" Margin="4,0,0,0" Command="{Binding ApplyCommand}"
+                     ToolTip="고친 식을 변경점으로 넣습니다."/>
+             <TextBox Text="{Binding EditText, UpdateSourceTrigger=PropertyChanged}" KeyDown="ReferenceEditBox_KeyDown" FontFamily="Consolas"
+                      ToolTip="삭제한 항목을 빼고 식을 고친 뒤 Enter 또는 '적용'"/>
+            </DockPanel>
+            <DockPanel Margin="0,3,0,0" Visibility="{Binding CanEditValue, Converter={x:Static local:InverseBoolToVisConverter.Instance}}">
+             <Button DockPanel.Dock="Right" Content="선언문 열어 고치기" Style="{DynamicResource DarkBtn}" Margin="8,0,0,0" Command="{Binding OpenDeclarationCommand}"
+                     Visibility="{Binding CanOpenDeclaration, Converter={x:Static local:BoolToVisConverter.Instance}}"
+                     ToolTip="선언을 왼쪽 '선언문 직접 입력' 탭으로 불러옵니다. 고친 뒤 변경점으로 추가하세요."/>
+             <TextBlock DockPanel.Dock="Right" Text="(선언 밖 — 헤더 파일에서 확인)" Style="{StaticResource Hint}" Margin="8,0,0,0" VerticalAlignment="Center"
+                        Visibility="{Binding IsOutsideDeclaration, Converter={x:Static local:BoolToVisConverter.Instance}}"/>
+             <TextBlock Text="{Binding Code}" Foreground="#9AA5B1" FontFamily="Consolas" TextTrimming="CharacterEllipsis" VerticalAlignment="Center"/>
+            </DockPanel>
+           </StackPanel>
+          </Border>
+         </DataTemplate></ItemsControl.ItemTemplate>
+        </ItemsControl>
+       </ScrollViewer>
+       <TextBlock Text="{Binding ReferenceMessage}" Foreground="#C8C88A" FontSize="11" TextWrapping="Wrap" Margin="0,2,0,0"
+                  Visibility="{Binding HasReferenceMessage, Converter={x:Static local:BoolToVisConverter.Instance}}"/>
+      </StackPanel>
+     </Border>
+
+     <Border Background="#2E2A1C" BorderBrush="#B8963A" BorderThickness="1" Padding="8,5" Margin="0,0,0,6"
+             Visibility="{Binding HasResultWarning, Converter={x:Static local:BoolToVisConverter.Instance}}">
+      <TextBlock Text="{Binding ResultWarning}" Foreground="#F0C674" TextWrapping="Wrap"/>
+     </Border>
+    </StackPanel>
     <TabControl Grid.Row="2" Background="#1E2023" BorderBrush="#465160" Padding="4">
      <TabItem Header="{Binding StructTabHeader}" Style="{StaticResource InnerTab}">
       <DockPanel>
@@ -356,7 +420,7 @@
          </Style>
         </DataGrid.RowStyle>
         <DataGrid.Columns>
-         <DataGridTemplateColumn Header="NAME" Width="260">
+         <DataGridTemplateColumn Header="NAME" Width="230">
           <DataGridTemplateColumn.CellTemplate><DataTemplate>
            <StackPanel Orientation="Horizontal" Margin="{Binding Indent}">
             <ToggleButton Style="{DynamicResource ExpanderToggleStyle}" IsChecked="{Binding IsExpanded}"
@@ -366,10 +430,20 @@
            </StackPanel>
           </DataTemplate></DataGridTemplateColumn.CellTemplate>
          </DataGridTemplateColumn>
-         <DataGridTextColumn Header="TYPE" Binding="{Binding TypeText}" Width="190"/>
-         <DataGridTextColumn Header="OFFSET" Binding="{Binding OffsetText}" Width="130"/>
-         <DataGridTextColumn Header="SIZE" Binding="{Binding SizeText}" Width="130"/>
-         <DataGridTextColumn Header="변경 내용" Binding="{Binding Reason}" Width="*">
+         <DataGridTextColumn Header="TYPE" Binding="{Binding TypeText}" Width="200">
+          <DataGridTextColumn.ElementStyle><Style TargetType="TextBlock"><Setter Property="ToolTip" Value="{Binding TypeText}"/><Setter Property="TextTrimming" Value="CharacterEllipsis"/></Style></DataGridTextColumn.ElementStyle>
+         </DataGridTextColumn>
+         <DataGridTextColumn Header="배열 크기" Binding="{Binding ArrayText}" Width="130">
+          <DataGridTextColumn.ElementStyle>
+           <Style TargetType="TextBlock">
+            <Setter Property="ToolTip" Value="TYPE의 배열 크기를 계산한 값 (변경 전 → 후)"/><Setter Property="TextTrimming" Value="CharacterEllipsis"/>
+            <Style.Triggers><DataTrigger Binding="{Binding Node.ArrayUncertain}" Value="True"><Setter Property="Foreground" Value="#F0C674"/></DataTrigger></Style.Triggers>
+           </Style>
+          </DataGridTextColumn.ElementStyle>
+         </DataGridTextColumn>
+         <DataGridTextColumn Header="OFFSET" Binding="{Binding OffsetText}" Width="120"/>
+         <DataGridTextColumn Header="SIZE" Binding="{Binding SizeText}" Width="120"/>
+         <DataGridTextColumn Header="변경 내용" Binding="{Binding Reason}" Width="*" MinWidth="200">
           <DataGridTextColumn.ElementStyle><Style TargetType="TextBlock"><Setter Property="ToolTip" Value="{Binding Reason}"/><Setter Property="TextTrimming" Value="CharacterEllipsis"/></Style></DataGridTextColumn.ElementStyle>
          </DataGridTextColumn>
         </DataGrid.Columns>
@@ -378,15 +452,25 @@
      </TabItem>
      <TabItem Header="{Binding SymbolTabHeader}" Style="{StaticResource InnerTab}">
       <DataGrid Style="{StaticResource DarkGrid}" ItemsSource="{Binding SymbolResults}" SelectedItem="{Binding SelectedSymbolResult}" CanUserSortColumns="True" RowHeight="22">
+       <DataGrid.RowStyle>
+        <Style TargetType="DataGridRow">
+         <Style.Triggers>
+          <DataTrigger Binding="{Binding Change}" Value="Unreliable"><Setter Property="Foreground" Value="#F0C674"/><Setter Property="Background" Value="#2E2A1C"/></DataTrigger>
+         </Style.Triggers>
+        </Style>
+       </DataGrid.RowStyle>
        <DataGrid.Columns>
         <DataGridTextColumn Header="출처" Binding="{Binding OriginLabel}" Width="72"/>
         <DataGridTextColumn Header="종류" Binding="{Binding Kind}" Width="80"/>
         <DataGridTextColumn Header="이름" Binding="{Binding Name}" Width="180"/>
         <DataGridTextColumn Header="enum" Binding="{Binding Owner}" Width="120"/>
-        <DataGridTextColumn Header="변경" Binding="{Binding ChangeLabel}" Width="50"/>
+        <DataGridTextColumn Header="변경" Binding="{Binding ChangeLabel}" Width="70"/>
         <DataGridTextColumn Header="이전" Binding="{Binding Before}" Width="110"/>
         <DataGridTextColumn Header="이후" Binding="{Binding After}" Width="110"/>
-        <DataGridTextColumn Header="위치" Binding="{Binding Location}" Width="*"/>
+        <DataGridTextColumn Header="위치" Binding="{Binding Location}" Width="110"/>
+        <DataGridTextColumn Header="확인 필요" Binding="{Binding Warning}" Width="*" MinWidth="160">
+         <DataGridTextColumn.ElementStyle><Style TargetType="TextBlock"><Setter Property="ToolTip" Value="{Binding Warning}"/><Setter Property="TextTrimming" Value="CharacterEllipsis"/></Style></DataGridTextColumn.ElementStyle>
+        </DataGridTextColumn>
        </DataGrid.Columns>
       </DataGrid>
      </TabItem>

@@ -131,10 +131,12 @@ public static class HeaderChangeApplier
 {
     private sealed record TextEdit(int Start, int Length, string Text, HeaderChange Change, int Sequence);
 
-    public static ChangeApplication Apply(IReadOnlyList<HeaderSource> sources, IReadOnlyList<HeaderChange> changes)
+    /// <param name="scannedSources">원본을 이미 읽은 선언 목록 (없으면 여기서 만든다)</param>
+    public static ChangeApplication Apply(IReadOnlyList<HeaderSource> sources, IReadOnlyList<HeaderChange> changes,
+        IReadOnlyList<List<HeaderDeclaration>>? scannedSources = null)
     {
         var result = new ChangeApplication();
-        var scans = sources.Select(s => HeaderSourceScanner.Scan(s.Content)).ToList();
+        var scans = scannedSources?.Count == sources.Count ? scannedSources.ToList() : sources.Select(s => HeaderSourceScanner.Scan(s.Content)).ToList();
         var edits = sources.Select(_ => new List<TextEdit>()).ToList();
         var prepend = new StringBuilder();
         var append = new StringBuilder();

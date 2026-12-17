@@ -42,7 +42,7 @@ public partial class ImpactViewModel : ObservableObject, IDisposable
     public ImpactViewModel(IImpactSettingsStore? settings = null, Func<string, bool>? confirm = null, ChangeImpactAnalyzer? analyzer = null)
     {
         _settings = settings ?? new ImpactSettingsStorage();
-        _confirm = confirm ?? (message => MessageBox.Show(message, "Change Impact 초기화", MessageBoxButton.YesNo,
+        _confirm = confirm ?? (message => MessageBox.Show(message, "Change Impact", MessageBoxButton.YesNo,
             MessageBoxImage.Warning, MessageBoxResult.No) == MessageBoxResult.Yes);
         _analyzer = analyzer ?? new ChangeImpactAnalyzer();
         Changes.CollectionChanged += (_, _) => OnChangesChanged();
@@ -222,6 +222,7 @@ public partial class ImpactViewModel : ObservableObject, IDisposable
         _baseline = parse;
         _catalog = catalog;
         ApplySymbolFilter();
+        ScheduleReferenceCheck();
     }
 
     private void ClearBaseline()
@@ -230,6 +231,7 @@ public partial class ImpactViewModel : ObservableObject, IDisposable
         _baseline = null;
         _catalog = new();
         ApplySymbolFilter();
+        ScheduleReferenceCheck();
     }
 
     private void UpdateReadyStatus()

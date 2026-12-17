@@ -218,6 +218,7 @@ public partial class ImpactViewModel
 
     private void OnChangesChanged()
     {
+        ScheduleReferenceCheck();
         RefreshEnumeratorRows();
         OnPropertyChanged(nameof(ChangesHeader));
         AnalyzeCommand.NotifyCanExecuteChanged();
@@ -242,6 +243,10 @@ public sealed class EnumeratorRowViewModel : ObservableObject
     public string Name => _member.Name;
     public string Expression => _member.Expression ?? string.Empty;
     public string Value => _member.Value?.ToString() ?? "?";
+    /// <summary>삭제한 멤버를 이 멤버의 값 식에서 아직 쓰면 안내 문구</summary>
+    public string? Warning => _owner.EnumeratorWarning(_enumName, Name);
+    public bool HasWarning => Warning != null;
+    public string ExpressionTooltip => Warning == null ? Expression : $"{Expression}{Environment.NewLine}⚠ {Warning}";
 
     public bool IsRemoved
     {
@@ -259,5 +264,8 @@ public sealed class EnumeratorRowViewModel : ObservableObject
     {
         OnPropertyChanged(nameof(IsRemoved));
         OnPropertyChanged(nameof(NewValue));
+        OnPropertyChanged(nameof(Warning));
+        OnPropertyChanged(nameof(HasWarning));
+        OnPropertyChanged(nameof(ExpressionTooltip));
     }
 }

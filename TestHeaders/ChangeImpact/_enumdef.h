@@ -26,4 +26,14 @@ typedef enum _eRunState
     eRS_ERROR = 100
 } eRunState;
 
+// 다른 멤버의 합을 값으로 쓰는 enum (MAX_A를 지우면 MAX_UNIT 식도 함께 고쳐야 함)
+enum eMAX_UNIT
+{
+    MAX_A = 10,
+    MAX_B = 2,
+    MAX_C = 1,
+    MAX_D = 20,
+    MAX_UNIT = (MAX_A + MAX_B + MAX_C + MAX_D)
+};
+
 #endif

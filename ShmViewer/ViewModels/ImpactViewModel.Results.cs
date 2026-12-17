@@ -19,17 +19,30 @@ public partial class ImpactViewModel
     [ObservableProperty] private ImpactAnalysis? _result;
     [ObservableProperty] private string _summary = "변경점을 입력하고 '영향 분석'을 누르세요.";
     [ObservableProperty] private string _errorText = string.Empty;
+    /// <summary>결과는 나왔지만 일부 값을 믿을 수 없을 때의 안내</summary>
+    [ObservableProperty] private string _resultWarning = string.Empty;
     [ObservableProperty] private bool _showOffsetOnly = true;
     [ObservableProperty] private ImpactRowViewModel? _selectedRow;
     [ObservableProperty] private SymbolImpact? _selectedSymbolResult;
     [ObservableProperty] private string _detailText = string.Empty;
 
     public bool HasError => ErrorText.Length > 0;
+    public bool HasResultWarning => ResultWarning.Length > 0;
     public string SymbolTabHeader => $"심볼 변경 ({SymbolResults.Count})";
     public string DiagnosticTabHeader => $"컴파일 오류 ({Diagnostics.Count})";
     public string StructTabHeader => Result == null ? "구조체 영향" : $"구조체 영향 ({Result.Structs.Count(s => s.HasImpact)}/{Result.Structs.Count})";
 
     partial void OnErrorTextChanged(string value) => OnPropertyChanged(nameof(HasError));
+    partial void OnResultWarningChanged(string value) => OnPropertyChanged(nameof(HasResultWarning));
+
+    private static string UnreliableWarning(ImpactAnalysis analysis)
+    {
+        if (analysis.UnreliableSymbols.Count == 0) return string.Empty;
+        var names = analysis.UnreliableSymbols.Keys.Take(5).ToList();
+        var more = analysis.UnreliableSymbols.Count > names.Count ? $" 외 {analysis.UnreliableSymbols.Count - names.Count}개" : string.Empty;
+        return $"⚠ 값을 계산할 수 없는 상수: {string.Join(", ", names)}{more}. 삭제된 이름을 쓰거나 컴파일 오류가 난 식은 clang이 임의 값을 넣으므로, "
+            + "이 값을 쓰는 배열 크기·offset은 실제와 다릅니다. 식을 고친 뒤 다시 분석하세요. ('심볼 변경' 탭의 '계산 불가' 참고)";
+    }
     partial void OnShowOffsetOnlyChanged(bool value)
     {
         foreach (var root in _roots) root.RefreshFilter();
@@ -43,6 +56,14 @@ public partial class ImpactViewModel
     [RelayCommand(CanExecute = nameof(CanAnalyze))]
     private async Task AnalyzeAsync()
     {
+        // 삭제한 항목을 아직 쓰는 곳이 있으면 값이 틀어지므로 먼저 알린다.
+        await ReferenceCheck;
+        if (ReferenceWarnings.Count > 0 && !_confirm(ReferenceConfirmMessage()))
+        {
+            Status = "분석하지 않았습니다. 결과 영역 위쪽 '삭제한 항목을 아직 쓰는 곳'을 먼저 고치세요.";
+            return;
+        }
+
         var version = ++_version;
         var paths = HeaderFiles.Where(f => f.IsAvailable).Select(f => f.Path).ToArray();
         var changes = Changes.ToList();
@@ -109,9 +130,11 @@ public partial class ImpactViewModel
         var containers = analysis.Structs.Sum(s => s.ContainerCount);
         var shifts = analysis.Structs.Sum(s => s.ShiftCount);
         var summary = new StringBuilder($"영향받은 구조체 {affected}/{analysis.Structs.Count}개 · 직접 영향 {direct:N0}개 · 하위 변경 {containers:N0}개 · offset 이동 {shifts:N0}개 · 바뀐 심볼 {analysis.Symbols.Count:N0}개");
+        if (analysis.UnreliableSymbols.Count > 0) summary.Append($" · 계산 불가 {analysis.UnreliableSymbols.Count}개");
         if (analysis.Diagnostics.Count > 0) summary.Append($" · 새 컴파일 오류 {analysis.Diagnostics.Count}개");
         if (analysis.Truncated) summary.Append(" · 결과가 너무 많아 일부 하위 항목은 생략됨");
         Summary = summary.ToString();
+        ResultWarning = UnreliableWarning(analysis);
         DetailText = string.Empty;
         foreach (var name in new[] { nameof(SymbolTabHeader), nameof(DiagnosticTabHeader), nameof(StructTabHeader) }) OnPropertyChanged(name);
     }
@@ -123,7 +146,7 @@ public partial class ImpactViewModel
         Rows.Clear();
         SymbolResults.Clear();
         Diagnostics.Clear();
-        ErrorText = DetailText = string.Empty;
+        ErrorText = DetailText = ResultWarning = string.Empty;
         Summary = "변경점을 입력하고 '영향 분석'을 누르세요.";
         foreach (var name in new[] { nameof(SymbolTabHeader), nameof(DiagnosticTabHeader), nameof(StructTabHeader) }) OnPropertyChanged(name);
     }
@@ -223,6 +246,12 @@ public partial class ImpactViewModel
         text.AppendLine($"{symbol.ChangeLabel} · {symbol.OriginLabel} · {symbol.Location}");
         text.AppendLine($"이전: {symbol.Before ?? "(없음)"}");
         text.AppendLine($"이후: {symbol.After ?? "(없음)"}");
+        if (symbol.Warning != null)
+        {
+            text.AppendLine();
+            text.AppendLine($"⚠ 값을 계산할 수 없음: {symbol.Warning}");
+            text.AppendLine("  clang이 오류를 복구하며 임의 값을 넣으므로, 이 값을 쓰는 배열 크기·offset도 실제와 다릅니다.");
+        }
         if (symbol.References.Count > 0)
         {
             text.AppendLine();
@@ -299,6 +328,26 @@ public sealed partial class ImpactRowViewModel : ObservableObject
         : Node.Kinds == ImpactKind.None ? "None" : Node.Category.ToString();
 
     public string TypeText => Node == null ? string.Empty : Pair(Node.TypeBefore, Node.TypeAfter);
+
+    /// <summary>계산된 배열 크기. TYPE은 헤더에 적힌 이름(MAX_UNIT 등)으로 보여주므로 실제 숫자는 여기서 본다.</summary>
+    public string ArrayText
+    {
+        get
+        {
+            if (Node == null || IsRoot) return string.Empty;
+            var before = Node.ArrayBefore;
+            var after = Node.ArrayUncertain ? "계산 불가" : Node.ArrayAfter;
+            if (Node.Kinds.HasFlag(ImpactKind.Added)) return after ?? string.Empty;
+            if (Node.Kinds.HasFlag(ImpactKind.Removed)) return before ?? string.Empty;
+            if (before == after) return before ?? string.Empty;
+            var text = $"{before ?? "(배열 아님)"} → {after ?? "(배열 아님)"}";
+            return SingleDimension(before) is { } b && SingleDimension(after) is { } a ? $"{text} ({(a - b >= 0 ? "+" : string.Empty)}{a - b})" : text;
+        }
+    }
+
+    private static int? SingleDimension(string? dims)
+        => dims != null && dims.Count(c => c == '[') == 1 && int.TryParse(dims.Trim('[', ']'), out var value) ? value : null;
+
     public string OffsetText => Node == null ? string.Empty : Numbers(Node.OffsetBefore, Node.OffsetAfter);
     public string SizeText => Node == null ? string.Empty : Numbers(Node.SizeBefore, Node.SizeAfter);
     public string Reason
@@ -325,6 +374,7 @@ public sealed partial class ImpactRowViewModel : ObservableObject
             var text = new StringBuilder();
             text.AppendLine(Node.Path);
             text.AppendLine($"타입   : {TypeText}");
+            if (ArrayText.Length > 0) text.AppendLine($"배열   : {ArrayText}");
             text.AppendLine($"OFFSET : {OffsetText}{(Node.Path.Contains("[]") ? "   (배열 안의 멤버는 [0] 기준)" : string.Empty)}");
             text.AppendLine($"SIZE   : {SizeText}");
             if (Node.Reasons.Count > 0)

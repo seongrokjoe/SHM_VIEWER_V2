@@ -24,6 +24,7 @@ typedef struct tagRun
     tagTMCInfo  stTMC[4];
     tagTaskInfo stTask[eTI_EOT];
     long        lTmc[MAX_TMC];
+    int         unitState[MAX_UNIT];
     eTask_ID    curTask;
     eRunState   runState;
     int         tail;

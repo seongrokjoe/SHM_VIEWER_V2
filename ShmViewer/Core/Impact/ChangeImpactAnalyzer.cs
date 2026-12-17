@@ -30,7 +30,8 @@ public sealed class ChangeImpactAnalyzer
         var analysis = new ImpactAnalysis();
         if (changes.Count == 0) { analysis.Errors.Add("변경점을 먼저 입력하세요."); return analysis; }
 
-        var applied = HeaderChangeApplier.Apply(sources, changes);
+        var beforeScan = ScannedSource.CreateAll(sources);
+        var applied = HeaderChangeApplier.Apply(sources, changes, beforeScan.Select(s => s.Declarations).ToList());
         if (applied.Errors.Count > 0) { analysis.Errors.AddRange(applied.Errors); return analysis; }
 
         baseline ??= _parse(sources);
@@ -38,12 +39,18 @@ public sealed class ChangeImpactAnalyzer
         var modified = _parse(applied.Sources);
         cancellation.ThrowIfCancellationRequested();
 
-        var beforeScan = Scan(sources);
-        var afterScan = Scan(applied.Sources);
-        var symbols = CompareSymbols(baseline.Database, modified.Database, beforeScan, afterScan, applied);
+        var afterScan = ScannedSource.CreateAll(applied.Sources, beforeScan);
+        var newDiagnostics = NewDiagnostics(baseline, modified);
+        var references = RemovedReferenceFinder.Find(beforeScan.Select(s => s.Declarations), afterScan);
+        var unreliable = UnreliableSymbols.Compute(afterScan, references, newDiagnostics);
+        analysis.RemovedReferences.AddRange(references);
+        foreach (var (name, reason) in unreliable) analysis.UnreliableSymbols[name] = reason;
+
+        var symbols = CompareSymbols(baseline.Database, modified.Database, beforeScan, afterScan, applied, unreliable);
         analysis.Symbols.AddRange(symbols.Impacts);
 
         var comparer = new LayoutComparer(baseline.Database, modified.Database, symbols, MaxResultNodes);
+        MarkUncertainStructSizes(analysis.Symbols, modified.Database, comparer);
         foreach (var target in targets.Where(t => !string.IsNullOrWhiteSpace(t)).Select(t => t.Trim()).Distinct())
         {
             cancellation.ThrowIfCancellationRequested();
@@ -51,17 +58,12 @@ public sealed class ChangeImpactAnalyzer
         }
         analysis.Truncated = comparer.Truncated;
 
-        AddDiagnostics(analysis, baseline, modified, applied.Sources);
+        AddDiagnostics(analysis, newDiagnostics, baseline, modified, applied.Sources);
         analysis.Elapsed = watch.Elapsed;
         return analysis;
     }
 
     // ─── 심볼 비교 ───
-
-    internal sealed record ScannedSource(HeaderSource Source, string Stripped, List<HeaderDeclaration> Declarations);
-
-    private static List<ScannedSource> Scan(IReadOnlyList<HeaderSource> sources)
-        => sources.Select(s => new ScannedSource(s, HeaderSourceScanner.StripComments(s.Content), HeaderSourceScanner.Scan(s.Content))).ToList();
 
     internal sealed class SymbolComparison
     {
@@ -73,12 +75,17 @@ public sealed class ChangeImpactAnalyzer
         public Dictionary<string, string> ChangedEnums { get; } = new(StringComparer.Ordinal);
         /// <summary>멤버가 삭제·추가되어 뒤쪽 값이 밀린 enum의 멤버 이름 → enum 이름</summary>
         public Dictionary<string, string> ShiftedEnumMembers { get; } = new(StringComparer.Ordinal);
+        /// <summary>수정본에서 값을 계산할 수 없는 상수 → 이유</summary>
+        public Dictionary<string, string> Unreliable { get; init; } = new(StringComparer.Ordinal);
     }
 
+    /// <summary>값을 계산할 수 없는 상수의 수정본 값 표시</summary>
+    public const string UnreliableValue = "계산 불가";
+
     private static SymbolComparison CompareSymbols(TypeDatabase before, TypeDatabase after,
-        List<ScannedSource> beforeScan, List<ScannedSource> afterScan, ChangeApplication applied)
+        List<ScannedSource> beforeScan, List<ScannedSource> afterScan, ChangeApplication applied, Dictionary<string, string> unreliable)
     {
-        var result = new SymbolComparison();
+        var result = new SymbolComparison { Unreliable = unreliable };
         var direct = applied.DirectSymbols;
 
         // #define / const
@@ -95,6 +102,11 @@ public sealed class ChangeImpactAnalyzer
                     result.ChangedValues[name] = $"{value} → 삭제됨";
                     result.Impacts.Add(new(label, name, null, value, null, SymbolChangeKind.Removed, direct.Contains(name), location, FindReferences(afterScan, name)));
                 }
+                else if (unreliable.TryGetValue(name, out var why))
+                {
+                    result.ChangedValues[name] = $"{value} → {UnreliableValue}";
+                    result.Impacts.Add(new(label, name, null, value, UnreliableValue, SymbolChangeKind.Unreliable, direct.Contains(name), location, Array.Empty<string>(), why));
+                }
                 else if (now.Value != value)
                 {
                     result.ChangedValues[name] = $"{value} → {now.Value}";
@@ -102,7 +114,10 @@ public sealed class ChangeImpactAnalyzer
                 }
             }
             foreach (var (name, (value, location)) in afterValues.Where(p => !beforeValues.ContainsKey(p.Key)))
-                result.Impacts.Add(new(label, name, null, null, value, SymbolChangeKind.Added, direct.Contains(name), location, Array.Empty<string>()));
+            {
+                var why = unreliable.GetValueOrDefault(name);
+                result.Impacts.Add(new(label, name, null, null, why == null ? value : UnreliableValue, SymbolChangeKind.Added, direct.Contains(name), location, Array.Empty<string>(), why));
+            }
         }
 
         // enum 멤버
@@ -128,6 +143,12 @@ public sealed class ChangeImpactAnalyzer
                 Note(owner, $"{name} 삭제", true);
                 result.Impacts.Add(new("enum 멤버", name, owner, value.ToString(), null, SymbolChangeKind.Removed, direct.Contains(name), location, FindReferences(afterScan, name)));
             }
+            else if (unreliable.TryGetValue(name, out var why))
+            {
+                result.ChangedValues[name] = $"{value} → {UnreliableValue}";
+                Note(owner, $"{name} {UnreliableValue}", false);
+                result.Impacts.Add(new("enum 멤버", name, owner, value.ToString(), UnreliableValue, SymbolChangeKind.Unreliable, direct.Contains(name), location, Array.Empty<string>(), why));
+            }
             else if (now != value)
             {
                 result.ChangedValues[name] = $"{value} → {now}";
@@ -138,8 +159,10 @@ public sealed class ChangeImpactAnalyzer
         foreach (var (name, value) in after.EnumConstants.Where(p => !before.EnumConstants.ContainsKey(p.Key)))
         {
             var owner = afterOwners.GetValueOrDefault(name) ?? string.Empty;
-            Note(owner, $"{name} 추가 (= {value})", true);
-            result.Impacts.Add(new("enum 멤버", name, owner, null, value.ToString(), SymbolChangeKind.Added, direct.Contains(name), EnumeratorLocation(afterScan, name), Array.Empty<string>()));
+            var why = unreliable.GetValueOrDefault(name);
+            Note(owner, why == null ? $"{name} 추가 (= {value})" : $"{name} 추가 ({UnreliableValue})", true);
+            result.Impacts.Add(new("enum 멤버", name, owner, null, why == null ? value.ToString() : UnreliableValue, SymbolChangeKind.Added, direct.Contains(name),
+                EnumeratorLocation(afterScan, name), Array.Empty<string>(), why));
         }
         foreach (var (owner, notes) in enumSummaries.Where(p => p.Key.Length > 0))
         {
@@ -171,6 +194,23 @@ public sealed class ChangeImpactAnalyzer
         result.Impacts.Clear();
         result.Impacts.AddRange(sorted);
         return result;
+    }
+
+    /// <summary>계산할 수 없는 값을 배열 크기로 쓰는 구조체는 크기도 믿을 수 없다.</summary>
+    private static void MarkUncertainStructSizes(List<SymbolImpact> symbols, TypeDatabase after, LayoutComparer comparer)
+    {
+        for (var i = 0; i < symbols.Count; i++)
+        {
+            var symbol = symbols[i];
+            if (symbol.Kind is not ("struct" or "union") || symbol.Change != SymbolChangeKind.Changed) continue;
+            if (!after.Structs.TryGetValue(symbol.Name, out var type) || comparer.UncertainSymbol(type) is not { } name) continue;
+            symbols[i] = symbol with
+            {
+                After = UnreliableValue,
+                Change = SymbolChangeKind.Unreliable,
+                Warning = $"계산할 수 없는 {name}을(를) 배열 크기로 씀 (clang 값 {symbol.After})"
+            };
+        }
     }
 
     /// <summary>이름 → (표시 값, 위치). 정수로 평가되면 숫자, 아니면 식 그대로.</summary>
@@ -238,13 +278,25 @@ public sealed class ChangeImpactAnalyzer
 
     // ─── 컴파일 오류 ───
 
-    private static void AddDiagnostics(ImpactAnalysis analysis, ParseResult baseline, ParseResult modified, IReadOnlyList<HeaderSource> sources)
+    /// <summary>원본에는 없고 수정본에서 새로 생긴 컴파일 오류</summary>
+    private static List<ParseDiagnostic> NewDiagnostics(ParseResult baseline, ParseResult modified)
     {
         var existing = baseline.Diagnostics.GroupBy(d => d).ToDictionary(g => g.Key, g => g.Count());
-        Dictionary<string, string>? lineLocations = null;
+        var result = new List<ParseDiagnostic>();
         foreach (var diagnostic in modified.Diagnostics)
         {
             if (existing.TryGetValue(diagnostic, out var count) && count > 0) { existing[diagnostic] = count - 1; continue; }
+            result.Add(diagnostic);
+        }
+        return result;
+    }
+
+    private static void AddDiagnostics(ImpactAnalysis analysis, List<ParseDiagnostic> newDiagnostics, ParseResult baseline, ParseResult modified,
+        IReadOnlyList<HeaderSource> sources)
+    {
+        Dictionary<string, string>? lineLocations = null;
+        foreach (var diagnostic in newDiagnostics)
+        {
             lineLocations ??= IndexLines(sources);
             var location = diagnostic.LineText.Length > 0 ? lineLocations.GetValueOrDefault(diagnostic.LineText) ?? string.Empty : string.Empty;
             analysis.Diagnostics.Add($"컴파일 오류{(location.Length > 0 ? " · " + location : string.Empty)}: {diagnostic.Message}"
@@ -316,7 +368,8 @@ public sealed class ChangeImpactAnalyzer
                 if (before.TotalSize != after.TotalSize)
                 {
                     root.Kinds |= ImpactKind.SizeChanged;
-                    root.Reasons.Add($"전체 크기 {before.TotalSize} → {after.TotalSize} bytes ({Delta(after.TotalSize - before.TotalSize)})");
+                    root.Reasons.Add($"전체 크기 {before.TotalSize} → {after.TotalSize} bytes ({Delta(after.TotalSize - before.TotalSize)})"
+                        + (UncertainSymbol(after) is { } uncertain ? $" — 계산할 수 없는 {uncertain}을(를) 써서 실제와 다름" : string.Empty));
                 }
                 if (TypeChanged(before, after)) AddChildren(root, before, after, 0, 0, name);
             }
@@ -334,6 +387,7 @@ public sealed class ChangeImpactAnalyzer
             if (!_aligned.TryGetValue((before, after), out var pairs))
                 _aligned[(before, after)] = pairs = Align(before.Members, after.Members).ToList();
 
+            string? uncertainBefore = null; // 앞쪽 멤버 크기를 계산할 수 없으면 뒤 멤버의 offset도 믿을 수 없다.
             foreach (var (b, a) in pairs)
             {
                 if (_nodeCount >= _maxNodes)
@@ -343,6 +397,12 @@ public sealed class ChangeImpactAnalyzer
                     break;
                 }
                 var node = CompareMember(b, a, baseBefore, baseAfter, path);
+                if (uncertainBefore != null && node.Kinds.HasFlag(ImpactKind.OffsetShifted))
+                {
+                    var index = node.Reasons.FindIndex(r => r.StartsWith("offset 이동", StringComparison.Ordinal));
+                    if (index >= 0) node.Reasons[index] = $"offset 이동 {Delta(a!.Offset - b!.Offset)} — 앞쪽 크기에 계산할 수 없는 {uncertainBefore}을(를) 써서 실제와 다름";
+                }
+                if (a != null) uncertainBefore ??= UncertainSymbol(a);
                 if (node.Kinds == ImpactKind.None) continue;
                 parent.Children.Add(node);
                 _nodeCount++;
@@ -354,7 +414,7 @@ public sealed class ChangeImpactAnalyzer
         /// 멤버 쌍 자체의 변화 (offset의 기준 위치와 무관). 같은 구조체가 여러 곳에 들어 있으면 같은 멤버 쌍이 반복되므로
         /// 한 번만 계산해 둔다.
         /// </summary>
-        private sealed record MemberChange(ImpactKind Kinds, string[] Reasons, string[] References);
+        private sealed record MemberChange(ImpactKind Kinds, string[] Reasons, string[] References, bool ArrayUncertain);
 
         private MemberChange Intrinsic(MemberInfo b, MemberInfo a)
         {
@@ -364,16 +424,25 @@ public sealed class ChangeImpactAnalyzer
             var reasons = new List<string>();
             var references = ReferencedChanges(a.DeclaratorText, a.Name).Concat(ReferencedChanges(b.DeclaratorText, b.Name)).Distinct().ToArray();
             var broken = IdentifiersIn(a.DeclaratorText, a.Name).Where(_symbols.Removed.Contains).ToList();
+            var uncertain = IdentifiersIn(a.DeclaratorText, a.Name).Where(_symbols.Unreliable.ContainsKey).ToList();
 
             if (BaseType(b) != BaseType(a))
             {
                 kinds |= ImpactKind.TypeChanged;
                 reasons.Add($"타입 변경: {BaseType(b)} → {BaseType(a)}");
             }
-            if (!b.ArrayDims.SequenceEqual(a.ArrayDims))
+            var dimsChanged = !b.ArrayDims.SequenceEqual(a.ArrayDims);
+            if (dimsChanged) kinds |= ImpactKind.CountChanged;
+            if (uncertain.Count > 0)
             {
-                kinds |= ImpactKind.CountChanged;
+                // clang이 오류를 복구하며 넣은 값이라 배열 크기와 그 뒤 offset을 믿을 수 없다.
+                kinds |= ImpactKind.BrokenReference;
+                reasons.Add($"배열 크기 계산 불가: {string.Join(", ", uncertain)} 값을 계산할 수 없음 ({_symbols.Unreliable[uncertain[0]]}) — 크기·offset이 실제와 다름");
+            }
+            else if (dimsChanged)
                 reasons.Add($"배열 크기 변경: {Dims(b)} → {Dims(a)}" + (references.Length > 0 ? $" ({string.Join(", ", references)})" : string.Empty));
+            if (dimsChanged || uncertain.Count > 0)
+            {
                 var shifted = IdentifiersIn(a.DeclaratorText, a.Name).Select(id => _symbols.ShiftedEnumMembers.GetValueOrDefault(id)).FirstOrDefault(e => e != null);
                 if (shifted != null) reasons.Add($"enum {shifted}의 멤버가 삭제·추가되어 배열 인덱스와 enum 값의 대응이 달라질 수 있음");
             }
@@ -393,7 +462,7 @@ public sealed class ChangeImpactAnalyzer
                 reasons.Add($"삭제된 {string.Join(", ", broken)} 참조 — 컴파일 오류 예상");
             }
 
-            cached = new MemberChange(kinds, reasons.ToArray(), references);
+            cached = new MemberChange(kinds, reasons.ToArray(), references, uncertain.Count > 0);
             _intrinsic[(b, a)] = cached;
             return cached;
         }
@@ -407,8 +476,10 @@ public sealed class ChangeImpactAnalyzer
             {
                 Name = name,
                 Path = path,
-                TypeBefore = b == null ? null : FormatType(b),
-                TypeAfter = a == null ? null : FormatType(a),
+                TypeBefore = b == null ? null : TypeTexts(b).Declared,
+                TypeAfter = a == null ? null : TypeTexts(a).Declared,
+                ArrayBefore = b == null ? null : TypeTexts(b).Computed,
+                ArrayAfter = a == null ? null : TypeTexts(a).Computed,
                 OffsetBefore = b == null ? null : baseBefore + b.Offset,
                 OffsetAfter = a == null ? null : baseAfter + a.Offset,
                 SizeBefore = b?.Size,
@@ -433,6 +504,7 @@ public sealed class ChangeImpactAnalyzer
             var change = Intrinsic(b, a);
             node.Kinds = change.Kinds;
             node.Reasons.AddRange(change.Reasons);
+            node.ArrayUncertain = change.ArrayUncertain;
 
             if (b.ResolvedType != null && a.ResolvedType != null && !b.IsPointer && !a.IsPointer && TypeChanged(b.ResolvedType, a.ResolvedType))
                 AddChildren(node, b.ResolvedType, a.ResolvedType, node.OffsetBefore!.Value, node.OffsetAfter!.Value, path + (a.ArrayCount > 1 ? "[]" : string.Empty));
@@ -457,6 +529,35 @@ public sealed class ChangeImpactAnalyzer
             return node;
         }
 
+        private readonly Dictionary<TypeInfo, string?> _uncertainTypes = new();
+        // 같은 구조체가 배열·중첩으로 수만 번 나와도 멤버마다 한 번만 만든다.
+        private readonly Dictionary<MemberInfo, (string Declared, string? Computed)> _typeTexts = new(ReferenceEqualityComparer.Instance);
+
+        private (string Declared, string? Computed) TypeTexts(MemberInfo member)
+        {
+            if (!_typeTexts.TryGetValue(member, out var texts))
+                _typeTexts[member] = texts = (DeclaredType(member), ComputedDims(member));
+            return texts;
+        }
+
+        /// <summary>이 멤버의 크기를 정하는 데 쓴, 계산할 수 없는 상수 이름 (없으면 null)</summary>
+        private string? UncertainSymbol(MemberInfo member)
+            => IdentifiersIn(member.DeclaratorText, member.Name).FirstOrDefault(_symbols.Unreliable.ContainsKey)
+               ?? (member.ResolvedType != null && !member.IsPointer ? UncertainSymbol(member.ResolvedType) : null);
+
+        /// <summary>구조체 안(하위 구조체 포함)에서 배열 크기로 쓴, 계산할 수 없는 상수 이름 (없으면 null)</summary>
+        public string? UncertainSymbol(TypeInfo type)
+        {
+            if (_symbols.Unreliable.Count == 0) return null;
+            if (_uncertainTypes.TryGetValue(type, out var cached)) return cached;
+            _uncertainTypes[type] = null; // 순환 참조 방지
+            string? found = null;
+            foreach (var member in type.Members)
+                if ((found = UncertainSymbol(member)) != null) break;
+            _uncertainTypes[type] = found;
+            return found;
+        }
+
         /// <summary>구조체 정의 자체(상대 offset·크기·타입·enum 의미)가 달라졌는지</summary>
         private bool TypeChanged(TypeInfo before, TypeInfo after)
         {
@@ -471,7 +572,7 @@ public sealed class ChangeImpactAnalyzer
                     if (b == null || a == null || b.Offset != a.Offset || b.Size != a.Size || !b.ArrayDims.SequenceEqual(a.ArrayDims)
                         || BaseType(b) != BaseType(a) || b.BitFieldWidth != a.BitFieldWidth || b.BitFieldOffset != a.BitFieldOffset
                         || a.ResolvedEnum != null && _symbols.ChangedEnums.ContainsKey(a.ResolvedEnum.Name)
-                        || IdentifiersIn(a.DeclaratorText, a.Name).Any(_symbols.Removed.Contains)
+                        || IdentifiersIn(a.DeclaratorText, a.Name).Any(id => _symbols.Removed.Contains(id) || _symbols.Unreliable.ContainsKey(id))
                         || b.ResolvedType != null && a.ResolvedType != null && !a.IsPointer && TypeChanged(b.ResolvedType, a.ResolvedType))
                     {
                         changed = true;
@@ -522,8 +623,36 @@ public sealed class ChangeImpactAnalyzer
 
         private static string Dims(MemberInfo m) => m.ArrayDims.Length == 0 ? "(배열 아님)" : string.Concat(m.ArrayDims.Select(d => $"[{d}]"));
 
-        public static string FormatType(MemberInfo m)
-            => BaseType(m) + string.Concat(m.ArrayDims.Select(d => $"[{d}]")) + (m.IsBitField ? $" : {m.BitFieldWidth}" : string.Empty);
+        /// <summary>계산된 배열 크기 (예: "[33]"). 배열이 아니면 null</summary>
+        private static string? ComputedDims(MemberInfo m) => m.ArrayDims.Length == 0 ? null : Dims(m);
+
+        /// <summary>
+        /// 헤더에 적힌 대로의 타입 (예: "tagUnit[MAX_UNIT]"). 배열 크기는 원문 식을 쓰고,
+        /// typedef 배열처럼 원문에 없는 차원만 계산된 숫자로 붙인다.
+        /// </summary>
+        internal static string DeclaredType(MemberInfo m)
+        {
+            var written = WrittenDims(m.DeclaratorText);
+            var dims = string.Concat(written.Select(d => $"[{d}]")) + string.Concat(m.ArrayDims.Skip(written.Count).Select(d => $"[{d}]"));
+            return BaseType(m) + dims + (m.IsBitField ? $" : {m.BitFieldWidth}" : string.Empty);
+        }
+
+        /// <summary>선언자의 최상위 대괄호 안 식들 ("a[MAX_A][2]" → MAX_A, 2)</summary>
+        internal static List<string> WrittenDims(string declarator)
+        {
+            var dims = new List<string>();
+            var depth = 0;
+            var start = 0;
+            for (var i = 0; i < declarator.Length; i++)
+            {
+                if (declarator[i] == '[') { if (depth++ == 0) start = i + 1; }
+                else if (declarator[i] == ']' && depth > 0 && --depth == 0)
+                    dims.Add(WhitespacePattern.Replace(declarator[start..i], " ").Trim());
+            }
+            return dims;
+        }
+
+        private static readonly Regex WhitespacePattern = new(@"\s+", RegexOptions.Compiled);
     }
 
     private static string Delta(int value) => value >= 0 ? $"+{value}" : value.ToString();
