@@ -383,10 +383,15 @@ SHM_VIEWER 안에서 [스냅샷] 탭으로 다시 열 수 있습니다.
 
 6.1 RealTime Viewer의 Use SCTC
 
-Use SCTC를 체크하면 SCTC용 헤더 7개와 SHM 탭 5개를 준비합니다.
+Use SCTC를 체크하면 SCTC용 헤더 8개와 SHM 탭 5개를 준비합니다.
 기존 실시간 설정이 있으면 초기화하고 교체할지 확인하는 창이 나옵니다.
 
 기본 헤더 위치와 파일
+  D:\K12_SCTC\SCTCApplication\lib\external\CleanLib\app\pmc\include
+    PMCRecipeStruct.h
+      tagDynCfg는 _StcCfg.h에 있지만 tagDynCfg가 쓰는 struct·enum 등은
+      이 파일에 있습니다. 이 파일이 없으면 tagDynCfg 크기가 틀어집니다.
+      SCTC 헤더가 이 파일을 include하는 순서와 같도록 맨 앞에 둡니다.
   D:\K12_SCTC\SCTCApplication\lib\internal\common\h
     _DynCfg.h, _enumdef.h, _Recipe.h, _Run.h, _StcCfg.h, k12initial.h
   D:\K12_SCTC\SCTCApplication\src\SMA\SharedMemory_App
@@ -846,7 +851,7 @@ DAT 이름을 newname.dat로 바꾸면 구조 파일도 newname.dat.schema.json�
 13.1 헤더와 분석 대상 준비
 
   Use SCTC
-    체크하면 RealTime Viewer의 Use SCTC와 같은 SCTC 헤더 7개를 불러오고
+    체크하면 RealTime Viewer의 Use SCTC와 같은 SCTC 헤더 8개를 불러오고
     분석 대상 구조체로 tagRun, tagStcCfg, tagDynCfg, tagUnitInitial,
     stMaintItem 5개를 넣습니다.
     이미 입력한 내용이 있으면 초기화할지 먼저 묻습니다.
@@ -885,8 +890,15 @@ DAT 이름을 newname.dat로 바꾸면 구조 파일도 newname.dat.schema.json�
     [멤버 추가]에 이름과 값(선택)을 넣고 위치를 고른 뒤 [추가]를 누르면
     새 멤버를 넣습니다.
     표에서 바꾼 내용은 곧바로 아래 변경점 목록에 반영됩니다.
+    [멤버 검색]에 이름이나 명시 값(식)의 일부, 또는 현재 값을 넣으면
+    맞는 멤버만 표에 남습니다. 오른쪽에 "보이는 수 / 전체 수"가 나옵니다.
+      예: MAX_A → MAX_A와 식에 MAX_A를 쓰는 MAX_UNIT,  20 → 값이 20인 멤버
+    Esc 또는 ✕로 검색어를 지웁니다. 검색어를 바꿔도 체크와 새 값은 그대로
+    남습니다. 위쪽 검색 칸에 멤버 이름을 넣어 enum을 찾았으면 그 이름이
+    [멤버 검색]에도 자동으로 들어갑니다.
     [명시 값] 열은 가장 긴 식에 맞춰 넓어지고, 표보다 넓으면 가로 스크롤이
     생깁니다. [삭제]와 [이름] 열은 고정되어 스크롤해도 어느 멤버인지 보입니다.
+    다른 줄을 눌러도 가로 스크롤 위치는 그대로입니다.
     값 위에 마우스를 올리면 식 전체가 나옵니다.
     삭제한 멤버를 아직 쓰는 식은 노란 밑줄로 표시됩니다(13.4절).
 
@@ -975,7 +987,8 @@ enum 멤버나 상수를 지웠는데 다른 식이 그 이름을 아직 쓰면,
     enum 멤버를 배열 크기로 쓰는 배열에는 인덱스와 enum 값의 대응이
     달라질 수 있다는 안내가 함께 나옵니다.
     [offset만 이동한 항목 표시]를 끄면 위치만 밀린 멤버를 숨깁니다.
-    → 키로 펼치고 ← 키로 접습니다.
+    줄 앞의 ▶/▼를 누르거나 → / ← 키로 펼치고 접습니다.
+    [모두 펼치기]는 전체를 펼치고, [모두 접기]는 구조체 바로 아래 멤버만 남깁니다.
 
   심볼 변경
     값이 바뀐 #define, const, enum 멤버와 크기가 바뀐 struct 목록입니다.

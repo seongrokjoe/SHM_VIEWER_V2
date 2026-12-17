@@ -2,6 +2,12 @@
   "ApplicationDirectory": "D:\\K12_SCTC\\SCTCApplication",
   "HeaderGroups": [
     {
+      "Directory": "D:\\K12_SCTC\\SCTCApplication\\lib\\external\\CleanLib\\app\\pmc\\include",
+      "Files": [
+        "PMCRecipeStruct.h"
+      ]
+    },
+    {
       "Directory": "D:\\K12_SCTC\\SCTCApplication\\lib\\internal\\common\\h",
       "Files": [
         "_DynCfg.h",

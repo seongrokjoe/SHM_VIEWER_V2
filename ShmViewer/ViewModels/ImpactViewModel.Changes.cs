@@ -12,11 +12,22 @@ public partial class ImpactViewModel
     public static IReadOnlyList<string> SymbolKindFilters { get; } = new[] { "전체", "enum", "#define", "const" };
 
     private List<CatalogSymbol> _catalog = new();
+    private readonly List<EnumeratorRowViewModel> _allEnumeratorRows = new();
 
     public ObservableCollection<CatalogSymbol> Symbols { get; } = new();
     public ObservableCollection<HeaderChange> Changes { get; } = new();
-    public ObservableCollection<EnumeratorRowViewModel> EnumeratorRows { get; } = new();
+    /// <summary>enum 편집 표에 보이는 줄 (멤버 검색에 맞는 줄만)</summary>
+    public BulkObservableCollection<EnumeratorRowViewModel> EnumeratorRows { get; } = new();
+    /// <summary>선택한 enum의 전체 멤버. 표의 열 너비는 검색과 관계없이 전체 멤버로 맞춘다.</summary>
+    public IReadOnlyList<EnumeratorRowViewModel> AllEnumeratorRows => _allEnumeratorRows;
     public ObservableCollection<string> InsertPositions { get; } = new();
+
+    /// <summary>enum 편집 표 검색어. 멤버가 수백 개인 enum에서 고칠 멤버를 찾는다.</summary>
+    [ObservableProperty] private string _enumMemberSearch = string.Empty;
+    public string EnumMemberCountText => EnumMemberSearch.Trim().Length == 0 ? $"{_allEnumeratorRows.Count}개"
+        : $"{EnumeratorRows.Count} / {_allEnumeratorRows.Count}개";
+    public bool HasNoEnumMemberMatch => _allEnumeratorRows.Count > 0 && EnumeratorRows.Count == 0;
+    public bool HasEnumMemberSearch => EnumMemberSearch.Trim().Length > 0;
 
     [ObservableProperty] private string _symbolSearch = string.Empty;
     [ObservableProperty] private string _symbolKindFilter = "전체";
@@ -58,25 +69,51 @@ public partial class ImpactViewModel
         OnPropertyChanged(nameof(SymbolCountText));
     }
 
-    partial void OnSelectedSymbolChanged(CatalogSymbol? value)
+    partial void OnSelectedSymbolChanged(CatalogSymbol? oldValue, CatalogSymbol? newValue)
     {
+        var value = newValue;
         EditorMessage = string.Empty;
         NewMemberName = NewMemberValue = string.Empty;
         NewValue = value == null ? string.Empty
             : Changes.OfType<ConstantValueChange>().FirstOrDefault(c => c.Kind == value.Kind && c.Name == value.Name)?.NewExpression ?? value.Expression;
-        EnumeratorRows.Clear();
+        _allEnumeratorRows.Clear();
         InsertPositions.Clear();
         if (value is { Kind: HeaderSymbolKind.Enum })
         {
             InsertPositions.Add(FirstPosition);
             foreach (var e in value.Enumerators)
             {
-                EnumeratorRows.Add(new EnumeratorRowViewModel(this, value.Name, e));
+                _allEnumeratorRows.Add(new EnumeratorRowViewModel(this, value.Name, e));
                 InsertPositions.Add(e.Name + AfterSuffix);
             }
             NewMemberPosition = InsertPositions[^1];
         }
+        // 다른 enum을 고르면 멤버 검색을 새로 시작한다. (헤더를 다시 읽어 같은 enum이 다시 선택될 때는 검색어 유지)
+        if (oldValue?.Kind != value?.Kind || oldValue?.Name != value?.Name) EnumMemberSearch = InitialMemberSearch(value);
+        ApplyEnumMemberFilter();
         foreach (var name in new[] { nameof(IsValueSymbolSelected), nameof(IsEnumSelected), nameof(HasNoSymbolSelected), nameof(SelectedSymbolHeader), nameof(SelectedSymbolCurrent) })
+            OnPropertyChanged(name);
+    }
+
+    /// <summary>위쪽 검색어가 enum 이름이 아니라 멤버 이름에 맞아서 찾은 enum이면, 표도 그 멤버로 좁혀서 보여준다.</summary>
+    private string InitialMemberSearch(CatalogSymbol? symbol)
+    {
+        var keyword = SymbolSearch.Trim();
+        return symbol is { Kind: HeaderSymbolKind.Enum } && keyword.Length > 0
+            && !symbol.Name.Contains(keyword, StringComparison.OrdinalIgnoreCase)
+            && symbol.Enumerators.Any(e => e.Name.Contains(keyword, StringComparison.OrdinalIgnoreCase)) ? keyword : string.Empty;
+    }
+
+    partial void OnEnumMemberSearchChanged(string value) => ApplyEnumMemberFilter();
+
+    [RelayCommand]
+    private void ClearEnumMemberSearch() => EnumMemberSearch = string.Empty;
+
+    private void ApplyEnumMemberFilter()
+    {
+        var keyword = EnumMemberSearch.Trim();
+        EnumeratorRows.ReplaceAll(_allEnumeratorRows.Where(r => r.Matches(keyword)));
+        foreach (var name in new[] { nameof(EnumMemberCountText), nameof(HasNoEnumMemberMatch), nameof(HasEnumMemberSearch) })
             OnPropertyChanged(name);
     }
 
@@ -162,7 +199,7 @@ public partial class ImpactViewModel
 
     private void RefreshEnumeratorRows()
     {
-        foreach (var row in EnumeratorRows) row.Refresh();
+        foreach (var row in _allEnumeratorRows) row.Refresh();
     }
 
     // ─── 선언문 직접 입력 ───
@@ -243,6 +280,14 @@ public sealed class EnumeratorRowViewModel : ObservableObject
     public string Name => _member.Name;
     public string Expression => _member.Expression ?? string.Empty;
     public string Value => _member.Value?.ToString() ?? "?";
+
+    /// <summary>멤버 검색: 이름·명시 값(식)에 검색어가 들어 있거나 현재 값이 검색어와 같으면 보인다.</summary>
+    internal bool Matches(string keyword)
+        => keyword.Length == 0
+        || Name.Contains(keyword, StringComparison.OrdinalIgnoreCase)
+        || Expression.Contains(keyword, StringComparison.OrdinalIgnoreCase)
+        || Value == keyword;
+
     /// <summary>삭제한 멤버를 이 멤버의 값 식에서 아직 쓰면 안내 문구</summary>
     public string? Warning => _owner.EnumeratorWarning(_enumName, Name);
     public bool HasWarning => Warning != null;

@@ -13,6 +13,7 @@ public sealed class PresetTests
         public RealTimeSettings Load() => State;
         public void Save(RealTimeSettings settings) => State = settings;
     }
+    private static string CommonHeaderDirectory => SctcPreset.Load().HeaderGroups.Single(g => g.Files.Contains("_Recipe.h")).Directory;
     [Fact]
     public async Task PresetCreatesAllStoppedTabsAtOneSecondAndRetainsMissingHeaders()
     {
@@ -21,12 +22,17 @@ public sealed class PresetTests
         var notices = 0; vm.ShowSctcNotice = () => notices++;
         Assert.True(vm.SetDefaultPreset(true)); await vm.Initialization;
         Assert.True(vm.SetDefaultPreset(true)); Assert.Equal(1, notices);
-        Assert.Equal(7, vm.HeaderFiles.Count); Assert.Equal(2, vm.HeaderGroups.Count());
+        Assert.Equal(8, vm.HeaderFiles.Count); Assert.Equal(3, vm.HeaderGroups.Count());
         Assert.Equal(5, vm.Tabs.Count);
         Assert.All(vm.Tabs, t => { Assert.Equal(RefreshMode.Ms1000, t.RefreshMode); Assert.False(t.IsRunning); });
         Assert.All(vm.HeaderFiles, f => Assert.Contains("SCTCApplication", f.Path));
+        // tagDynCfg가 쓰는 struct·enum이 들어 있는 PMC 헤더. SCTC 헤더가 include하는 순서대로 맨 앞에 둔다.
+        var pmc = vm.HeaderFiles[0];
+        Assert.Equal("PMCRecipeStruct.h", pmc.Name);
+        Assert.Equal(@"D:\K12_SCTC\SCTCApplication\lib\external\CleanLib\app\pmc\include\PMCRecipeStruct.h", pmc.Path);
+        Assert.Contains(pmc.Path, store.State.Headers);
         var recipe = Assert.Single(vm.HeaderFiles, f => f.Name == "_Recipe.h");
-        Assert.Equal(Path.Combine(SctcPreset.Load().HeaderGroups[0].Directory, "_Recipe.h"), recipe.Path);
+        Assert.Equal(Path.Combine(CommonHeaderDirectory, "_Recipe.h"), recipe.Path);
         Assert.Contains(recipe.Path, store.State.Headers);
         var initial = Assert.Single(vm.HeaderFiles, f => f.Name == "k12initial.h");
         var enumHeader = Assert.Single(vm.HeaderFiles, f => f.Name == "_enumdef.h");
@@ -35,6 +41,43 @@ public sealed class PresetTests
         Assert.Equal("tagRun", vm.Tabs[0].StructName);
         Assert.DoesNotContain(vm.Tabs, t => t.ShmName == "OBJECT_INFO_MEMORY");
         Assert.True(store.State.UseDefaultSctcClean);
+    }
+    [Fact]
+    public void PresetHeaderOrder_ResolvesDynCfgTypesFromPmcHeader()
+    {
+        // SCTC 헤더는 PMCRecipeStruct.h를 include해서 그 typedef·struct·enum을 쓴다. 합친 헤더에서는 include를 찾지 못하므로
+        // 프리셋 순서대로 PMC 헤더가 먼저 나와야 typedef 별칭(RecipeName)까지 제대로 풀린다.
+        var directory = Path.Combine(Path.GetTempPath(), "ShmViewer.Tests", Guid.NewGuid().ToString("N")); Directory.CreateDirectory(directory);
+        try
+        {
+            var contents = new Dictionary<string, string>
+            {
+                ["PMCRecipeStruct.h"] = """
+                    #pragma once
+                    #include "PMCDefine.h"
+                    #define PMC_RECIPE_MAX 4
+                    typedef char PMC_NAME[32];
+                    typedef enum _ePmcMode { PM_A, PM_B } ePmcMode;
+                    typedef struct _PMCStep { int id; double t; } PMCStep;
+                    typedef struct _PMCRecipe { PMC_NAME name; PMCStep steps[8]; ePmcMode mode; } PMCRecipe;
+                    """,
+                ["_StcCfg.h"] = """
+                    #include "../../external/CleanLib/app/pmc/include/PMCRecipeStruct.h"
+                    typedef PMC_NAME RecipeName;
+                    struct tagDynCfg { int ver; PMCRecipe recipes[PMC_RECIPE_MAX]; ePmcMode mode; RecipeName last; int after; };
+                    """
+            };
+            var order = SctcPreset.Load().HeaderGroups.SelectMany(g => g.Files).Where(contents.ContainsKey).ToList();
+            Assert.Equal(new[] { "PMCRecipeStruct.h", "_StcCfg.h" }, order);
+            foreach (var (name, text) in contents) File.WriteAllText(Path.Combine(directory, name), text);
+
+            var result = new ShmViewer.Core.Parser.HeaderParserService().Parse(order.Select(name => Path.Combine(directory, name)));
+            Assert.Empty(result.UnresolvedTypes);
+            var dynCfg = result.Database.ResolveType("tagDynCfg")!;
+            Assert.Equal(new[] { 0, 8, 680, 684, 716 }, dynCfg.Members.Select(m => m.Offset));
+            Assert.Equal(720, dynCfg.TotalSize);
+        }
+        finally { Directory.Delete(directory, true); }
     }
     [Fact]
     public async Task CancelPreservesEverything_ConfirmOnlyResetsRealTime()
@@ -66,7 +109,7 @@ public sealed class PresetTests
     [Fact]
     public async Task RestartAfterSctcStartsUncheckedAndEmptyAndClearsSavedState()
     {
-        var obsolete = Path.Combine(SctcPreset.Load().HeaderGroups[0].Directory, "jobinfo.h");
+        var obsolete = Path.Combine(CommonHeaderDirectory, "jobinfo.h");
         var custom = Path.Combine(Path.GetTempPath(), "custom", "jobinfo.h");
         var store = new MemoryStore { State = new(true, new() { obsolete, custom }, new()
         {

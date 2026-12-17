@@ -293,6 +293,70 @@ public sealed class ImpactViewModelTests : IDisposable
     }
 
     [Fact]
+    public async Task EnumMemberSearch_FiltersRowsAndKeepsEdits()
+    {
+        var vm = await LoadedAsync();
+        Select(vm, "eTask_ID");
+        Assert.Equal(6, vm.EnumeratorRows.Count);
+        Assert.Equal(("", "6개", false), (vm.EnumMemberSearch, vm.EnumMemberCountText, vm.HasEnumMemberSearch));
+
+        // 이름 일부 (대소문자 무시)
+        vm.EnumMemberSearch = "load";
+        Assert.Equal(new[] { "eTI_LOAD", "eTI_UNLOAD" }, vm.EnumeratorRows.Select(r => r.Name));
+        Assert.Equal(("2 / 6개", true), (vm.EnumMemberCountText, vm.HasEnumMemberSearch));
+        vm.EnumeratorRows[0].IsRemoved = true;
+
+        // 현재 값
+        vm.EnumMemberSearch = "3";
+        Assert.Equal("eTI_PICK", Assert.Single(vm.EnumeratorRows).Name);
+        vm.EnumeratorRows[0].NewValue = "10";
+
+        vm.EnumMemberSearch = "zzz";
+        Assert.Empty(vm.EnumeratorRows);
+        Assert.True(vm.HasNoEnumMemberMatch);
+
+        // 검색어를 지워도 체크와 새 값은 남는다. 열 너비는 전체 멤버로 맞춘다.
+        vm.ClearEnumMemberSearchCommand.Execute(null);
+        Assert.Equal(6, vm.EnumeratorRows.Count);
+        Assert.Equal(6, vm.AllEnumeratorRows.Count);
+        Assert.False(vm.HasNoEnumMemberMatch);
+        Assert.True(vm.EnumeratorRows.Single(r => r.Name == "eTI_LOAD").IsRemoved);
+        Assert.Equal("10", vm.EnumeratorRows.Single(r => r.Name == "eTI_PICK").NewValue);
+        Assert.Equal(new[] { "eTask_ID: eTI_LOAD 삭제", "eTask_ID: eTI_PICK (자동) → = 10" }, vm.Changes.Select(c => c.Description));
+
+        // 명시 값(식)으로도 찾는다: MAX_A를 쓰는 MAX_UNIT도 함께 나온다.
+        var unitPath = Path.Combine(_directory, "_unit.h");
+        File.WriteAllText(unitPath, ChangeImpactAnalyzerTests.MaxUnit);
+        vm.AddHeaderFiles(new[] { unitPath });
+        await vm.Initialization;
+        Select(vm, "eMAX_UNIT");
+        vm.EnumMemberSearch = "max_a";
+        Assert.Equal(new[] { "MAX_A", "MAX_UNIT" }, vm.EnumeratorRows.Select(r => r.Name));
+
+        // 다른 항목을 골랐다가 돌아오면 검색어는 새로 시작한다.
+        Select(vm, "eTask_ID");
+        Assert.Equal(("", 6), (vm.EnumMemberSearch, vm.EnumeratorRows.Count));
+        vm.EnumMemberSearch = "pick";
+        Select(vm, "MODULE_COUNT");
+        Assert.Empty(vm.EnumeratorRows);
+        Select(vm, "eTask_ID");
+        Assert.Equal(("", 6), (vm.EnumMemberSearch, vm.EnumeratorRows.Count));
+
+        // 위쪽 검색어가 멤버 이름에 맞아 찾은 enum이면 그 멤버로 좁혀서 시작한다.
+        vm.SelectedSymbol = null;
+        vm.SymbolSearch = "eot";
+        Select(vm, "eTask_ID");
+        Assert.Equal("eot", vm.EnumMemberSearch);
+        Assert.Equal("eTI_EOT", Assert.Single(vm.EnumeratorRows).Name);
+
+        // 위쪽 검색어가 enum 이름에 맞으면 전체 멤버를 보여준다.
+        vm.SelectedSymbol = null;
+        vm.SymbolSearch = "task";
+        Select(vm, "eTask_ID");
+        Assert.Equal(("", 6), (vm.EnumMemberSearch, vm.EnumeratorRows.Count));
+    }
+
+    [Fact]
     public async Task Declarations_CanBeLoadedEditedAndAdded()
     {
         var vm = await LoadedAsync();

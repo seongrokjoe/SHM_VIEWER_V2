@@ -75,6 +75,12 @@
     </Setter.Value>
    </Setter>
   </Style>
+  <Style x:Key="DarkCell" TargetType="DataGridCell">
+   <Setter Property="BorderThickness" Value="0"/><Setter Property="Background" Value="Transparent"/>
+   <Style.Triggers>
+    <Trigger Property="IsSelected" Value="True"><Setter Property="Background" Value="#264F78"/><Setter Property="Foreground" Value="#FFF"/></Trigger>
+   </Style.Triggers>
+  </Style>
   <Style x:Key="DarkGrid" TargetType="DataGrid">
    <Setter Property="IsReadOnly" Value="True"/><Setter Property="AutoGenerateColumns" Value="False"/>
    <Setter Property="CanUserAddRows" Value="False"/><Setter Property="CanUserDeleteRows" Value="False"/>
@@ -93,16 +99,7 @@
      </Style>
     </Setter.Value>
    </Setter>
-   <Setter Property="CellStyle">
-    <Setter.Value>
-     <Style TargetType="DataGridCell">
-      <Setter Property="BorderThickness" Value="0"/><Setter Property="Background" Value="Transparent"/>
-      <Style.Triggers>
-       <Trigger Property="IsSelected" Value="True"><Setter Property="Background" Value="#264F78"/><Setter Property="Foreground" Value="#FFF"/></Trigger>
-      </Style.Triggers>
-     </Style>
-    </Setter.Value>
-   </Setter>
+   <Setter Property="CellStyle" Value="{StaticResource DarkCell}"/>
   </Style>
  </UserControl.Resources>
 
@@ -184,7 +181,7 @@
     <TabControl Background="#1E2023" BorderBrush="#465160" Padding="6" SelectedIndex="{Binding SelectedInputTab}">
      <TabItem Header="항목 선택" Style="{StaticResource InnerTab}">
       <Grid>
-       <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*" MinHeight="120"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
+       <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*" MinHeight="84"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
        <DockPanel Margin="0,0,0,4">
         <ComboBox DockPanel.Dock="Right" Width="86" Margin="4,0,0,0" ItemsSource="{x:Static vm:ImpactViewModel.SymbolKindFilters}" SelectedItem="{Binding SymbolKindFilter}">
          <ComboBox.ItemContainerStyle><Style TargetType="ComboBoxItem"><Setter Property="Foreground" Value="Black"/></Style></ComboBox.ItemContainerStyle>
@@ -228,45 +225,65 @@
 
          <!-- enum -->
          <StackPanel Visibility="{Binding IsEnumSelected, Converter={x:Static local:BoolToVisConverter.Instance}}">
-          <TextBlock Text="체크 = 삭제 · 새 값 입력 = 값 변경 (빈칸 = 그대로, '자동' = 명시 값 지우기) · 바로 목록에 반영"
-                     Style="{StaticResource Hint}" Margin="0,0,0,4"/>
-          <!-- 식이 길면 가로로 스크롤한다. 열 너비는 가장 긴 이름·식에 맞춘다(코드 비하인드). 삭제·이름 열은 고정해 스크롤해도 어느 멤버인지 보인다. -->
-          <DataGrid x:Name="EnumGrid" ItemsSource="{Binding EnumeratorRows}" Style="{StaticResource DarkGrid}" IsReadOnly="False" MaxHeight="176" MinHeight="70"
-                    SelectionUnit="Cell" CanUserSortColumns="False" RowHeight="22" FrozenColumnCount="2"
-                    HorizontalScrollBarVisibility="Auto" CanUserResizeColumns="True" SizeChanged="EnumGrid_SizeChanged">
-           <DataGrid.Columns>
-            <DataGridTemplateColumn Header="삭제" Width="50" CanUserResize="False">
-             <DataGridTemplateColumn.CellTemplate><DataTemplate>
-              <CheckBox IsChecked="{Binding IsRemoved, UpdateSourceTrigger=PropertyChanged}" HorizontalAlignment="Center" VerticalAlignment="Center"/>
-             </DataTemplate></DataGridTemplateColumn.CellTemplate>
-            </DataGridTemplateColumn>
-            <DataGridTemplateColumn x:Name="EnumNameColumn" Header="이름" Width="110" MinWidth="80">
-             <DataGridTemplateColumn.CellTemplate><DataTemplate>
-              <TextBlock Text="{Binding Name}" Margin="4,0" ToolTip="{Binding Name}">
-               <TextBlock.Style><Style TargetType="TextBlock"><Setter Property="Foreground" Value="#DCDCAA"/><Style.Triggers>
-                <DataTrigger Binding="{Binding IsRemoved}" Value="True"><Setter Property="TextDecorations" Value="Strikethrough"/><Setter Property="Foreground" Value="#F48771"/></DataTrigger>
-               </Style.Triggers></Style></TextBlock.Style>
-              </TextBlock>
-             </DataTemplate></DataGridTemplateColumn.CellTemplate>
-            </DataGridTemplateColumn>
-            <DataGridTemplateColumn x:Name="EnumExpressionColumn" Header="명시 값" Width="80" MinWidth="60" IsReadOnly="True">
-             <DataGridTemplateColumn.CellTemplate><DataTemplate>
-              <TextBlock Text="{Binding Expression}" ToolTip="{Binding ExpressionTooltip}" Margin="4,0,8,0" VerticalAlignment="Center">
-               <TextBlock.Style><Style TargetType="TextBlock"><Style.Triggers>
-                <DataTrigger Binding="{Binding HasWarning}" Value="True"><Setter Property="Foreground" Value="#F0C674"/><Setter Property="TextDecorations" Value="Underline"/></DataTrigger>
-               </Style.Triggers></Style></TextBlock.Style>
-              </TextBlock>
-             </DataTemplate></DataGridTemplateColumn.CellTemplate>
-            </DataGridTemplateColumn>
-            <DataGridTextColumn Header="현재 값" Binding="{Binding Value}" Width="60" IsReadOnly="True"/>
-            <DataGridTemplateColumn x:Name="EnumNewValueColumn" Header="새 값" Width="140" MinWidth="80">
-             <DataGridTemplateColumn.CellTemplate><DataTemplate>
-              <TextBox Text="{Binding NewValue, UpdateSourceTrigger=LostFocus}" KeyDown="EnumValueBox_KeyDown" BorderThickness="0" Background="#2D3036" Padding="2,0"
-                       ToolTip="{Binding NewValue}"/>
-             </DataTemplate></DataGridTemplateColumn.CellTemplate>
-            </DataGridTemplateColumn>
-           </DataGrid.Columns>
-          </DataGrid>
+          <TextBlock Text="체크=삭제 · 새 값=값 변경 (빈칸=그대로, '자동'=명시 값 지우기)" Style="{StaticResource Hint}" Margin="0,0,0,4"
+                     ToolTip="체크하면 삭제, 새 값을 입력하면 값 변경으로 변경점 목록에 바로 들어갑니다. 새 값을 비우면 그대로 두고, '자동'을 넣으면 명시 값을 지워 이전 멤버+1이 됩니다."/>
+          <!-- 멤버가 수백 개인 enum에서 고칠 멤버를 찾는다. 위쪽 검색어가 멤버 이름이면 처음부터 그 멤버로 좁혀 보여준다. -->
+          <DockPanel Margin="0,0,0,4">
+           <TextBlock Text="멤버 검색" Margin="0,0,6,0" VerticalAlignment="Center"/>
+           <TextBlock DockPanel.Dock="Right" Text="{Binding EnumMemberCountText}" Style="{StaticResource Hint}" VerticalAlignment="Center" Margin="6,0,0,0"/>
+           <Button DockPanel.Dock="Right" Content="✕" Background="Transparent" Foreground="#AAA" BorderThickness="0" Padding="5,0" Margin="2,0,0,0"
+                   Command="{Binding ClearEnumMemberSearchCommand}" ToolTip="검색어 지우기 (Esc)"
+                   Visibility="{Binding HasEnumMemberSearch, Converter={x:Static local:BoolToVisConverter.Instance}}"/>
+           <TextBox x:Name="EnumSearchBox" Text="{Binding EnumMemberSearch, UpdateSourceTrigger=PropertyChanged}" KeyDown="EnumSearchBox_KeyDown"
+                    ToolTip="이름이나 명시 값(식)의 일부, 또는 현재 값으로 멤버를 찾습니다. 체크와 새 값은 검색어를 바꿔도 그대로 남습니다. Esc = 지우기"/>
+          </DockPanel>
+          <Grid>
+           <!-- 식이 길면 가로로 스크롤한다. 열 너비는 가장 긴 이름·식에 맞춘다(코드 비하인드). 삭제·이름 열은 고정해 스크롤해도 어느 멤버인지 보인다.
+                셀을 눌러도 가로 위치는 그대로 둔다(EnumCell_RequestBringIntoView). -->
+           <DataGrid x:Name="EnumGrid" ItemsSource="{Binding EnumeratorRows}" Style="{StaticResource DarkGrid}" IsReadOnly="False" MaxHeight="176" MinHeight="70"
+                     SelectionUnit="Cell" CanUserSortColumns="False" RowHeight="22" FrozenColumnCount="2"
+                     HorizontalScrollBarVisibility="Auto" CanUserResizeColumns="True" SizeChanged="EnumGrid_SizeChanged">
+            <DataGrid.CellStyle>
+             <Style TargetType="DataGridCell" BasedOn="{StaticResource DarkCell}">
+              <EventSetter Event="RequestBringIntoView" Handler="EnumCell_RequestBringIntoView"/>
+             </Style>
+            </DataGrid.CellStyle>
+            <DataGrid.Columns>
+             <DataGridTemplateColumn Header="삭제" Width="50" CanUserResize="False">
+              <DataGridTemplateColumn.CellTemplate><DataTemplate>
+               <CheckBox IsChecked="{Binding IsRemoved, UpdateSourceTrigger=PropertyChanged}" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+              </DataTemplate></DataGridTemplateColumn.CellTemplate>
+             </DataGridTemplateColumn>
+             <DataGridTemplateColumn x:Name="EnumNameColumn" Header="이름" Width="110" MinWidth="80">
+              <DataGridTemplateColumn.CellTemplate><DataTemplate>
+               <TextBlock Text="{Binding Name}" Margin="4,0" ToolTip="{Binding Name}">
+                <TextBlock.Style><Style TargetType="TextBlock"><Setter Property="Foreground" Value="#DCDCAA"/><Style.Triggers>
+                 <DataTrigger Binding="{Binding IsRemoved}" Value="True"><Setter Property="TextDecorations" Value="Strikethrough"/><Setter Property="Foreground" Value="#F48771"/></DataTrigger>
+                </Style.Triggers></Style></TextBlock.Style>
+               </TextBlock>
+              </DataTemplate></DataGridTemplateColumn.CellTemplate>
+             </DataGridTemplateColumn>
+             <DataGridTemplateColumn x:Name="EnumExpressionColumn" Header="명시 값" Width="80" MinWidth="60" IsReadOnly="True">
+              <DataGridTemplateColumn.CellTemplate><DataTemplate>
+               <TextBlock Text="{Binding Expression}" ToolTip="{Binding ExpressionTooltip}" Margin="4,0,8,0" VerticalAlignment="Center">
+                <TextBlock.Style><Style TargetType="TextBlock"><Style.Triggers>
+                 <DataTrigger Binding="{Binding HasWarning}" Value="True"><Setter Property="Foreground" Value="#F0C674"/><Setter Property="TextDecorations" Value="Underline"/></DataTrigger>
+                </Style.Triggers></Style></TextBlock.Style>
+               </TextBlock>
+              </DataTemplate></DataGridTemplateColumn.CellTemplate>
+             </DataGridTemplateColumn>
+             <DataGridTextColumn Header="현재 값" Binding="{Binding Value}" Width="60" IsReadOnly="True"/>
+             <DataGridTemplateColumn x:Name="EnumNewValueColumn" Header="새 값" Width="140" MinWidth="80">
+              <DataGridTemplateColumn.CellTemplate><DataTemplate>
+               <TextBox Text="{Binding NewValue, UpdateSourceTrigger=LostFocus}" KeyDown="EnumValueBox_KeyDown" BorderThickness="0" Background="#2D3036" Padding="2,0"
+                        ToolTip="{Binding NewValue}"/>
+              </DataTemplate></DataGridTemplateColumn.CellTemplate>
+             </DataGridTemplateColumn>
+            </DataGrid.Columns>
+           </DataGrid>
+           <TextBlock Text="검색에 맞는 멤버가 없습니다." Style="{StaticResource Hint}" Margin="10,30,10,0" IsHitTestVisible="False"
+                      Visibility="{Binding HasNoEnumMemberMatch, Converter={x:Static local:BoolToVisConverter.Instance}}"/>
+          </Grid>
           <Grid Margin="0,6,0,0">
            <Grid.ColumnDefinitions>
             <ColumnDefinition Width="Auto"/><ColumnDefinition Width="*" MinWidth="70"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="52"/>
@@ -423,7 +440,9 @@
          <DataGridTemplateColumn Header="NAME" Width="230">
           <DataGridTemplateColumn.CellTemplate><DataTemplate>
            <StackPanel Orientation="Horizontal" Margin="{Binding Indent}">
-            <ToggleButton Style="{DynamicResource ExpanderToggleStyle}" IsChecked="{Binding IsExpanded}"
+            <!-- DataGrid 셀 안의 바인딩은 행 편집 그룹에 묶여 행을 커밋할 때까지 원본에 쓰이지 않는다.
+                 PropertyChanged로 바로 써야 화살표를 누르는 즉시 하위 줄이 펼쳐지고 접힌다. -->
+            <ToggleButton Style="{DynamicResource ExpanderToggleStyle}" IsChecked="{Binding IsExpanded, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
                           Visibility="{Binding HasChildren, Converter={x:Static local:BoolToVisConverter.Instance}}"/>
             <Border Width="16" Visibility="{Binding HasChildren, Converter={x:Static local:InverseBoolToVisConverter.Instance}}"/>
             <TextBlock Text="{Binding Name}" Foreground="{Binding Foreground, RelativeSource={RelativeSource AncestorType=DataGridRow}}" Margin="2,0,0,0"/>
